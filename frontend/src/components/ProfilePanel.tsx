@@ -1,12 +1,13 @@
 "use client";
 
 import { AuditReport } from "@/lib/api";
+import { SectionHead, StatGrid } from "@/components/ui";
 
 const STATUS_STYLES: Record<string, string> = {
   STRONG: "bg-pine/10 text-pine",
-  MIXED: "bg-brass/15 text-brass",
+  MIXED: "bg-[#F8F1E6] text-brass",
   WEAK: "bg-clay/10 text-clay",
-  INCOMPLETE: "bg-ink/10 text-ink/70",
+  INCOMPLETE: "bg-paper text-muted",
 };
 
 function pct(value?: number | null) {
@@ -24,7 +25,7 @@ export default function ProfilePanel({ report }: { report: AuditReport }) {
   const dimensions = report.evaluation?.dimensions || [];
   if (!fingerprint && dimensions.length === 0) return null;
 
-  const items = fingerprint
+  const items: [string, string | number][] = fingerprint
     ? [
         ["Career span", fingerprint.career_start && fingerprint.career_end ? `${fingerprint.career_start}–${fingerprint.career_end}` : "—"],
         ["Papers / year", num(fingerprint.papers_per_year)],
@@ -53,47 +54,38 @@ export default function ProfilePanel({ report }: { report: AuditReport }) {
     : [];
 
   return (
-    <section className="card p-6">
-      <h2 className="font-serif text-xl">Profile fingerprint</h2>
-      <p className="mt-1 text-sm text-ink/60">
-        Career structure, authorship role, and dimension scores used to evaluate the profile. These are descriptive indicators.
-      </p>
+    <section id="profile" className="card scroll-mt-28 p-6 md:p-8">
+      <SectionHead
+        title="Profile fingerprint"
+        description="Career structure, authorship role, and dimension scores used to evaluate the profile. These are descriptive indicators."
+      />
       {fingerprint?.top_venue && (
-        <p className="mt-2 text-sm text-ink/70">
+        <p className="mt-3 text-[15px] leading-7 text-ink">
           Most frequent venue: {fingerprint.top_venue}
           {fingerprint.author_works_count > fingerprint.works_analyzed
             ? ` · analyzed ${fingerprint.works_analyzed} of ${fingerprint.author_works_count} OpenAlex works`
             : ` · ${fingerprint.works_analyzed} works analyzed`}
         </p>
       )}
-      {items.length > 0 && (
-        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
-          {items.map(([label, value]) => (
-            <div key={String(label)} className="rounded-xl bg-ink/5 p-3">
-              <dt className="text-ink/50">{label}</dt>
-              <dd className="mt-1 text-lg font-medium">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      {items.length > 0 && <StatGrid items={items} />}
       {dimensions.length > 0 && (
-        <div className="mt-6 space-y-3">
-          <h3 className="text-sm font-medium">Dimension scores</h3>
+        <div className="mt-8 space-y-4">
+          <h3 className="text-sm font-semibold">Dimension scores</h3>
           {dimensions.map((dimension) => (
             <div key={dimension.key}>
               <div className="mb-1 flex items-center justify-between gap-3 text-sm">
-                <span>{dimension.label}</span>
+                <span className="font-medium">{dimension.label}</span>
                 <span className="flex items-center gap-2">
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLES[dimension.status] || "bg-ink/10"}`}>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_STYLES[dimension.status] || "bg-paper"}`}>
                     {dimension.status}
                   </span>
-                  <span className="font-medium">{dimension.score}</span>
+                  <span className="font-semibold tabular-nums">{dimension.score}</span>
                 </span>
               </div>
-              <div className="h-2 overflow-hidden rounded-full bg-ink/10">
-                <div className="h-full bg-pine" style={{ width: `${Math.max(0, Math.min(100, dimension.score))}%` }} />
+              <div className="h-2.5 overflow-hidden rounded-full bg-line">
+                <div className="h-full bg-navy" style={{ width: `${Math.max(0, Math.min(100, dimension.score))}%` }} />
               </div>
-              <p className="mt-1 text-xs text-ink/55">{dimension.detail}</p>
+              <p className="mt-1 text-sm leading-6 text-muted">{dimension.detail}</p>
             </div>
           ))}
         </div>

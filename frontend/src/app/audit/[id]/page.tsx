@@ -16,6 +16,18 @@ import TimelineChart from "@/components/TimelineChart";
 import WorksTable from "@/components/WorksTable";
 import { AuditReport, fetchAudit } from "@/lib/api";
 
+const SECTIONS = [
+  { id: "summary", label: "Summary" },
+  { id: "evaluation", label: "Evaluation" },
+  { id: "profile", label: "Profile" },
+  { id: "contribution", label: "Contribution" },
+  { id: "network", label: "Network" },
+  { id: "metrics", label: "Metrics" },
+  { id: "charts", label: "Charts" },
+  { id: "indicators", label: "Indicators" },
+  { id: "publications", label: "Publications" },
+];
+
 export default function AuditPage() {
   const params = useParams<{ id: string }>();
   const [report, setReport] = useState<AuditReport | null>(null);
@@ -45,19 +57,14 @@ export default function AuditPage() {
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
       <Disclaimer compact />
-      <div className="flex items-center justify-between">
-        <Link href="/" className="text-sm text-pine underline">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/" className="text-sm font-semibold text-navy underline underline-offset-2">
           New search
         </Link>
         <div className="flex items-center gap-3">
-          {report?.cached && <span className="text-xs uppercase tracking-wide text-ink/50">Cached report</span>}
+          {report?.cached && <span className="text-xs font-semibold uppercase tracking-wide text-muted">Cached report</span>}
           {report && (
-            <button
-              type="button"
-              onClick={() => void load(true)}
-              disabled={refreshing}
-              className="rounded-lg border border-ink/15 px-3 py-1.5 text-sm disabled:opacity-60"
-            >
+            <button type="button" onClick={() => void load(true)} disabled={refreshing} className="btn-secondary">
               {refreshing ? "Refreshing…" : "Run fresh audit"}
             </button>
           )}
@@ -67,7 +74,7 @@ export default function AuditPage() {
       {!report && !error && (
         <div className="card p-8">
           <h1 className="font-serif text-2xl">Building audit report</h1>
-          <p className="mt-2 text-sm text-ink/65">
+          <p className="mt-2 text-[15px] leading-7 text-muted">
             Fetching OpenAlex works, Crossref DOI timestamps, Semantic Scholar influential citations, and venue indexes.
             This can take up to a minute on a first run.
           </p>
@@ -75,34 +82,48 @@ export default function AuditPage() {
       )}
 
       {error && (
-        <div className="card p-8 text-clay">
-          <h1 className="font-serif text-2xl">Audit unavailable</h1>
-          <p className="mt-2 text-sm">{error}</p>
+        <div className="card p-8">
+          <h1 className="font-serif text-2xl text-clay">Audit unavailable</h1>
+          <p className="mt-2 text-sm text-clay">{error}</p>
         </div>
       )}
 
       {report && (
         <>
+          <nav className="sticky top-[73px] z-20 -mx-1 overflow-x-auto rounded-xl border border-line bg-white/95 px-2 py-2 shadow-card backdrop-blur">
+            <ul className="flex min-w-max gap-1">
+              {SECTIONS.map((section) => (
+                <li key={section.id}>
+                  <a
+                    href={`#${section.id}`}
+                    className="block rounded-lg px-3 py-1.5 text-sm font-medium text-muted hover:bg-paper hover:text-ink"
+                  >
+                    {section.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
           <GradeCard report={report} />
           <EvaluationPanel report={report} />
           <ProfilePanel report={report} />
           <ContributionPanel report={report} />
           <NetworkPanel report={report} />
           <MetricsPanel report={report} />
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div id="charts" className="grid scroll-mt-28 gap-6 lg:grid-cols-2">
             <QuartileChart distribution={report.quartile_distribution} />
             <TimelineChart report={report} />
           </div>
           <RiskFlagList flags={report.flags} />
           <WorksTable works={report.works} />
-          <section className="card p-6 text-sm text-ink/65">
-            <h2 className="font-serif text-lg text-ink">Sources and notes</h2>
-            <p className="mt-2">Sources: {report.sources.join(", ")}</p>
+          <section className="card p-6 text-[15px] leading-7 text-ink md:p-8">
+            <h2 className="font-serif text-xl text-ink">Sources and notes</h2>
+            <p className="mt-2 text-muted">Sources: {report.sources.join(", ")}</p>
             <p className="mt-2">
               This report uses public metadata only. ScholarAudit is not responsible for any claim made from these
               indicators.
             </p>
-            <ul className="mt-2 list-disc space-y-1 pl-5">
+            <ul className="mt-3 list-disc space-y-1 pl-5">
               {report.notes.map((note) => (
                 <li key={note}>{note}</li>
               ))}

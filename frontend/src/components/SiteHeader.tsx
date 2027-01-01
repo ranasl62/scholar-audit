@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 const NAV = [
   { href: "/", label: "Search" },
@@ -7,24 +10,37 @@ const NAV = [
 ];
 
 export default function SiteHeader() {
+  const pathname = usePathname();
+
   return (
-    <header className="sticky top-0 z-20 border-b border-ink/10 bg-paper/90 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+    <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
         <Link href="/" className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-ink text-sm font-semibold text-paper">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-navy text-sm font-semibold tracking-wide text-white">
             SA
           </span>
           <span>
-            <span className="block font-serif text-lg leading-none">ScholarAudit</span>
-            <span className="text-[11px] uppercase tracking-[0.18em] text-ink/50">Public metadata review</span>
+            <span className="block font-serif text-xl leading-none text-ink">ScholarAudit</span>
+            <span className="mt-1 block text-xs font-medium uppercase tracking-[0.16em] text-muted">
+              Public metadata review
+            </span>
           </span>
         </Link>
-        <nav className="flex items-center gap-4 text-sm text-ink/70">
-          {NAV.map((item) => (
-            <Link key={item.href} href={item.href} className="hover:text-ink">
-              {item.label}
-            </Link>
-          ))}
+        <nav className="flex items-center gap-1 text-sm font-medium">
+          {NAV.map((item) => {
+            const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`rounded-lg px-3 py-2 transition ${
+                  active ? "bg-navy text-white" : "text-muted hover:bg-paper hover:text-ink"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
       </div>
     </header>

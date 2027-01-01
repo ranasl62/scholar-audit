@@ -8,12 +8,12 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-10">
-      <p className="text-xs uppercase tracking-[0.2em] text-brass">Terms</p>
-      <h1 className="font-serif text-4xl">Terms and disclaimer</h1>
-      <p className="text-ink/70">Last updated: 1 January 2027</p>
+    <main className="mx-auto max-w-3xl space-y-6 px-4 py-12">
+      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brass">Terms</p>
+      <h1 className="font-serif text-4xl tracking-tight">Terms and disclaimer</h1>
+      <p className="text-muted">Last updated: 1 January 2027</p>
       <Disclaimer />
-      <section className="card space-y-3 p-6 text-sm leading-6 text-ink/75">
+      <section className="card space-y-3 p-6 text-[15px] leading-7 text-ink">
         <h2 className="font-serif text-xl text-ink">Public data only</h2>
         <p>
           ScholarAudit retrieves and summarizes publicly available scholarly metadata. It does not investigate people,
@@ -21,7 +21,7 @@ export default function TermsPage() {
           to the wrong author profile.
         </p>
       </section>
-      <section className="card space-y-3 p-6 text-sm leading-6 text-ink/75">
+      <section className="card space-y-3 p-6 text-[15px] leading-7 text-ink">
         <h2 className="font-serif text-xl text-ink">Not a finding of misconduct</h2>
         <p>
           Grades, scores, and flags are Statistical, Temporal & Venue Risk Indicators. They are not evidence of fraud,
@@ -29,7 +29,7 @@ export default function TermsPage() {
           have ordinary technical causes.
         </p>
       </section>
-      <section className="card space-y-3 p-6 text-sm leading-6 text-ink/75">
+      <section className="card space-y-3 p-6 text-[15px] leading-7 text-ink">
         <h2 className="font-serif text-xl text-ink">No responsibility for claims</h2>
         <p>
           We are not responsible for any claim, accusation, hiring decision, funding decision, visa or immigration
@@ -37,7 +37,7 @@ export default function TermsPage() {
           names, papers, venues, dates, and citations against the original public sources before relying on a result.
         </p>
       </section>
-      <section className="card space-y-3 p-6 text-sm leading-6 text-ink/75">
+      <section className="card space-y-3 p-6 text-[15px] leading-7 text-ink">
         <h2 className="font-serif text-xl text-ink">No warranty</h2>
         <p>
           The service is provided as-is, without warranty of accuracy, completeness, or fitness for a particular purpose.

@@ -1,6 +1,7 @@
 "use client";
 
 import { AuditReport } from "@/lib/api";
+import { SectionHead, StatGrid } from "@/components/ui";
 
 function pct(value?: number | null) {
   if (value === null || value === undefined) return "—";
@@ -12,7 +13,7 @@ export default function NetworkPanel({ report }: { report: AuditReport }) {
   const topics = report.topics || [];
   if (!collaboration && topics.length === 0) return null;
 
-  const items = collaboration
+  const items: [string, string | number][] = collaboration
     ? [
         ["Unique co-authors", collaboration.unique_coauthors],
         ["Top co-author share", pct(collaboration.top_coauthor_share)],
@@ -24,41 +25,32 @@ export default function NetworkPanel({ report }: { report: AuditReport }) {
     : [];
 
   return (
-    <section className="card p-6">
-      <h2 className="font-serif text-xl">Collaboration and topic map</h2>
-      <p className="mt-1 text-sm text-ink/60">
-        Field focus, co-author structure, and ORCID coverage help judge whether the publication list is coherent.
-      </p>
+    <section id="network" className="card scroll-mt-28 p-6 md:p-8">
+      <SectionHead
+        title="Collaboration and topic map"
+        description="Field focus, co-author structure, and ORCID coverage help judge whether the publication list is coherent."
+      />
       {report.fingerprint?.primary_field && (
-        <p className="mt-2 text-sm text-ink/70">Primary field: {report.fingerprint.primary_field}</p>
+        <p className="mt-3 text-[15px] text-ink">Primary field: {report.fingerprint.primary_field}</p>
       )}
-      {items.length > 0 && (
-        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
-          {items.map(([label, value]) => (
-            <div key={String(label)} className="rounded-xl bg-ink/5 p-3">
-              <dt className="text-ink/50">{label}</dt>
-              <dd className="mt-1 text-lg font-medium">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      {items.length > 0 && <StatGrid items={items} columns="md:grid-cols-3" />}
       {collaboration?.top_coauthors?.length ? (
-        <p className="mt-3 text-sm text-ink/70">Most frequent co-authors: {collaboration.top_coauthors.join(", ")}</p>
+        <p className="mt-4 text-[15px] leading-7 text-ink">Most frequent co-authors: {collaboration.top_coauthors.join(", ")}</p>
       ) : null}
       {topics.length > 0 && (
-        <div className="mt-5 space-y-2">
-          <h3 className="text-sm font-medium">Top topics</h3>
+        <div className="mt-6 space-y-3">
+          <h3 className="text-sm font-semibold">Top topics</h3>
           {topics.map((topic) => (
             <div key={topic.name}>
-              <div className="mb-1 flex justify-between text-sm">
+              <div className="mb-1 flex justify-between gap-3 text-sm">
                 <span>
                   {topic.name}
                   {topic.field ? ` · ${topic.field}` : ""}
                 </span>
-                <span className="font-medium">{pct(topic.share)}</span>
+                <span className="font-semibold tabular-nums">{pct(topic.share)}</span>
               </div>
-              <div className="h-2 overflow-hidden rounded-full bg-ink/10">
-                <div className="h-full bg-pine" style={{ width: `${Math.max(0, Math.min(100, topic.share * 100))}%` }} />
+              <div className="h-2.5 overflow-hidden rounded-full bg-line">
+                <div className="h-full bg-navy" style={{ width: `${Math.max(0, Math.min(100, topic.share * 100))}%` }} />
               </div>
             </div>
           ))}

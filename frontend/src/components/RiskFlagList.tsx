@@ -2,44 +2,47 @@
 
 import { useState } from "react";
 import { AuditFlag } from "@/lib/api";
+import { SectionHead } from "@/components/ui";
 
 const TONE: Record<string, string> = {
-  HIGH: "border-clay/30 bg-clay/5 text-clay",
-  MEDIUM: "border-brass/30 bg-brass/10 text-brass",
-  LOW: "border-ink/15 bg-ink/5 text-ink",
+  HIGH: "border-clay/30 bg-clay/10 text-clay",
+  MEDIUM: "border-brass/30 bg-[#F8F1E6] text-brass",
+  LOW: "border-line bg-paper text-ink",
 };
 
 export default function RiskFlagList({ flags }: { flags: AuditFlag[] }) {
-  const [open, setOpen] = useState<string | null>(flags[0]?.flag_code ?? null);
+  const [open, setOpen] = useState<string | null>(flags[0] ? `${flags[0].flag_code}-0` : null);
 
   return (
-    <section className="card p-6">
-      <h2 className="font-serif text-xl">Statistical, Temporal & Venue Risk Indicators</h2>
-      <p className="mt-1 text-sm text-ink/60">
-        These indicators describe measurable anomalies. They are not a finding of misconduct.
-      </p>
+    <section id="indicators" className="card scroll-mt-28 p-6 md:p-8">
+      <SectionHead
+        title="Statistical, Temporal & Venue Risk Indicators"
+        description="These indicators describe measurable anomalies. They are not a finding of misconduct."
+      />
       {flags.length === 0 ? (
-        <p className="mt-4 text-sm text-pine">No elevated indicators were recorded for this sample.</p>
+        <p className="mt-4 text-[15px] font-medium text-pine">No elevated indicators were recorded for this sample.</p>
       ) : (
-        <div className="mt-4 divide-y divide-ink/10">
+        <div className="mt-5 divide-y divide-line">
           {flags.map((flag, index) => {
             const key = `${flag.flag_code}-${index}`;
             const expanded = open === key;
             return (
-              <div key={key} className="py-3">
+              <div key={key} className="py-4">
                 <button
                   type="button"
                   className="flex w-full items-center justify-between gap-3 text-left"
                   onClick={() => setOpen(expanded ? null : key)}
                 >
-                  <span className="font-medium">{flag.flag_code.replaceAll("_", " ")}</span>
-                  <span className={`rounded-full border px-2 py-0.5 text-xs ${TONE[flag.severity]}`}>{flag.severity}</span>
+                  <span className="font-semibold">{flag.flag_code.replaceAll("_", " ")}</span>
+                  <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONE[flag.severity]}`}>
+                    {flag.severity}
+                  </span>
                 </button>
                 {expanded && (
-                  <div className="mt-2 space-y-2 text-sm text-ink/75">
+                  <div className="mt-3 space-y-2 text-[15px] leading-7 text-ink">
                     <p>{flag.evidence}</p>
                     {flag.affected_dois.length > 0 && (
-                      <p className="break-all text-xs text-ink/55">DOI evidence: {flag.affected_dois.join(", ")}</p>
+                      <p className="break-all text-sm text-muted">DOI evidence: {flag.affected_dois.join(", ")}</p>
                     )}
                   </div>
                 )}

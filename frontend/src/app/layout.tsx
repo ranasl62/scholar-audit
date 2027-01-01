@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className={`${sans.variable} ${serif.variable} flex min-h-screen flex-col font-sans`}>
+      <body className={`${sans.variable} ${serif.variable} flex min-h-screen flex-col bg-paper font-sans text-ink`}>
         <SiteHeader />
         <div className="flex-1">{children}</div>
         <SiteFooter />

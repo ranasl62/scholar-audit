@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { WorkAudit } from "@/lib/api";
+import { SectionHead } from "@/components/ui";
 
 const FILTERS = ["All", "Needs review", "Q1", "Backdated DOI", "Title mismatch", "Retracted", "Unindexed", "Repository"] as const;
 
@@ -22,23 +23,25 @@ export default function WorksTable({ works }: { works: WorkAudit[] }) {
   }, [works, query, filter]);
 
   return (
-    <section className="card overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-ink/10 p-6 md:flex-row md:items-center md:justify-between">
+    <section id="publications" className="card scroll-mt-28 overflow-hidden">
+      <div className="flex flex-col gap-4 border-b border-line p-6 md:flex-row md:items-end md:justify-between md:p-8">
         <div>
-          <h2 className="font-serif text-xl">Publications</h2>
-          <p className="text-sm text-ink/60">{rows.length} of {works.length} works shown</p>
+          <SectionHead title="Publications" />
+          <p className="mt-1 text-sm text-muted">
+            {rows.length} of {works.length} works shown
+          </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Filter by title, venue, or DOI"
-            className="rounded-lg border border-ink/15 bg-white px-3 py-2 text-sm"
+            className="field py-2 text-sm"
           />
           <select
             value={filter}
             onChange={(event) => setFilter(event.target.value as (typeof FILTERS)[number])}
-            className="rounded-lg border border-ink/15 bg-white px-3 py-2 text-sm"
+            className="field py-2 text-sm"
           >
             {FILTERS.map((item) => (
               <option key={item}>{item}</option>
@@ -48,7 +51,7 @@ export default function WorksTable({ works }: { works: WorkAudit[] }) {
       </div>
       <div className="overflow-x-auto">
         <table className="min-w-full text-left text-sm">
-          <thead className="bg-ink/5 text-xs uppercase tracking-wide text-ink/55">
+          <thead className="bg-paper text-xs font-semibold uppercase tracking-[0.08em] text-muted">
             <tr>
               <th className="px-4 py-3">Year</th>
               <th className="px-4 py-3">Title</th>
@@ -62,11 +65,11 @@ export default function WorksTable({ works }: { works: WorkAudit[] }) {
           </thead>
           <tbody>
             {rows.map((work) => (
-              <tr key={work.work_id} className="border-t border-ink/10 align-top">
-                <td className="px-4 py-3 whitespace-nowrap">{work.publication_year ?? "—"}</td>
-                <td className="px-4 py-3">
-                  <div className="font-medium">{work.title}</div>
-                  <div className="text-xs text-ink/50">
+              <tr key={work.work_id} className="border-t border-line align-top transition hover:bg-paper/80">
+                <td className="whitespace-nowrap px-4 py-4 tabular-nums">{work.publication_year ?? "—"}</td>
+                <td className="px-4 py-4">
+                  <div className="font-semibold text-ink">{work.title}</div>
+                  <div className="mt-1 text-sm leading-6 text-muted">
                     {work.work_type || "type unknown"}
                     {work.author_count ? ` · ${work.author_count} authors` : ""}
                     {work.crossref_created ? ` · Crossref ${work.crossref_created.slice(0, 10)}` : ""}
@@ -74,26 +77,26 @@ export default function WorksTable({ works }: { works: WorkAudit[] }) {
                     {work.semantic_citation_count != null ? ` · S2 cites ${work.semantic_citation_count}` : ""}
                   </div>
                   {work.doi && (
-                    <a className="text-xs text-pine underline" href={`https://doi.org/${work.doi}`} target="_blank" rel="noreferrer">
+                    <a className="mt-1 inline-block text-sm font-medium text-navy underline underline-offset-2" href={`https://doi.org/${work.doi}`} target="_blank" rel="noreferrer">
                       {work.doi}
                     </a>
                   )}
                 </td>
-                <td className="px-4 py-3">{work.venue_name || "—"}</td>
-                <td className="px-4 py-3 whitespace-nowrap">
+                <td className="px-4 py-4 text-ink">{work.venue_name || "—"}</td>
+                <td className="whitespace-nowrap px-4 py-4">
                   {work.author_position || "—"}
                   {work.is_corresponding ? " · corr." : ""}
                   {work.contributor_roles?.length ? (
-                    <div className="mt-1 max-w-[10rem] text-xs text-ink/50">{work.contributor_roles.join(", ")}</div>
+                    <div className="mt-1 max-w-[10rem] text-sm text-muted">{work.contributor_roles.join(", ")}</div>
                   ) : null}
                 </td>
-                <td className="px-4 py-3">{work.cited_by_count}</td>
-                <td className="px-4 py-3">{work.fwci == null ? "—" : work.fwci.toFixed(2)}</td>
-                <td className="px-4 py-3">{work.review_priority ?? 0}</td>
-                <td className="px-4 py-3">
+                <td className="px-4 py-4 tabular-nums">{work.cited_by_count}</td>
+                <td className="px-4 py-4 tabular-nums">{work.fwci == null ? "—" : work.fwci.toFixed(2)}</td>
+                <td className="px-4 py-4 tabular-nums">{work.review_priority ?? 0}</td>
+                <td className="px-4 py-4">
                   <div className="flex flex-wrap gap-1">
                     {work.badges.map((badge) => (
-                      <span key={badge} className="rounded-full bg-ink/5 px-2 py-0.5 text-xs">
+                      <span key={badge} className="rounded-full border border-line bg-paper px-2 py-0.5 text-xs font-medium text-ink">
                         {badge}
                       </span>
                     ))}
