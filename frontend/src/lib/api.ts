@@ -275,10 +275,25 @@ async function parseError(response: Response): Promise<string> {
   }
 }
 
+async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 120000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("The request took too long. Retry in a moment.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function searchAuthors(query: string, name?: string): Promise<SearchResponse> {
   const params = new URLSearchParams({ q: query });
   if (name) params.set("name", name);
-  const response = await fetch(`${API_URL}/api/search?${params.toString()}`);
+  const response = await fetchWithTimeout(`${API_URL}/api/search?${params.toString()}`, {}, 30000);
   if (!response.ok) throw new Error(await parseError(response));
   return response.json();
 }
@@ -287,17 +302,21 @@ export async function resolveScreenshot(file: File, name?: string): Promise<Sear
   const body = new FormData();
   body.append("file", file);
   if (name) body.append("name", name);
-  const response = await fetch(`${API_URL}/api/resolve-screenshot`, {
-    method: "POST",
-    body,
-  });
+  const response = await fetchWithTimeout(
+    `${API_URL}/api/resolve-screenshot`,
+    {
+      method: "POST",
+      body,
+    },
+    45000,
+  );
   if (!response.ok) throw new Error(await parseError(response));
   return response.json();
 }
 
 export async function fetchAudit(openalexId: string, force = false): Promise<AuditReport> {
   const suffix = force ? "?force=true" : "";
-  const response = await fetch(`${API_URL}/api/audit/${encodeURIComponent(openalexId)}${suffix}`, {
+  const response = await fetchWithTimeout(`${API_URL}/api/audit/${encodeURIComponent(openalexId)}${suffix}`, {
     cache: "no-store",
   });
   if (!response.ok) throw new Error(await parseError(response));

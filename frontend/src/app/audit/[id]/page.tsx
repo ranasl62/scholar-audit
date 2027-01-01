@@ -110,12 +110,15 @@ export default function AuditPage() {
         <div className="card p-8">
           <h1 className="font-serif text-2xl text-clay">Audit unavailable</h1>
           <p className="mt-2 text-sm text-clay">{error}</p>
+          <button type="button" onClick={() => void load(true)} className="btn mt-4">
+            Retry audit
+          </button>
         </div>
       )}
 
       {report && (
         <>
-          <nav className="sticky top-[73px] z-20 -mx-1 overflow-x-auto rounded-xl border border-line bg-white/95 px-2 py-2 shadow-card backdrop-blur">
+          <nav className="sticky top-[7.75rem] z-20 -mx-1 overflow-x-auto rounded-xl border border-line bg-white/95 px-2 py-2 shadow-card backdrop-blur md:top-[4.75rem]">
             <ul className="flex min-w-max gap-1">
               {SECTIONS.filter((section) => {
                 if (section.id === "held-out") return (report.held_out_works || []).length > 0;

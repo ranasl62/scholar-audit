@@ -10,6 +10,8 @@ services:
     envVars:
       - key: OPENALEX_EMAIL
         value: scholaraudit@example.com
+      - key: OPENALEX_API_KEY
+        sync: false
       - key: CORS_ORIGINS
         sync: false
       - key: SEMANTIC_SCHOLAR_API_KEY

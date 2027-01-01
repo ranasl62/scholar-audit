@@ -1,5 +1,8 @@
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 
+from app.clients.http import UpstreamRateLimitError
+from app.database import db
+from app.engine.identifiers import short_openalex_id
 from app.engine.pipeline import resolve_search, run_audit
 from app.models import AuditReport, SearchResponse
 from app.ocr import extract_scholar_clues, ocr_image_bytes
@@ -14,6 +17,8 @@ async def search(
 ) -> SearchResponse:
     try:
         return await resolve_search(q, fallback_name=name)
+    except UpstreamRateLimitError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Author search failed: {exc}") from exc
 
@@ -67,4 +72,24 @@ async def audit(openalex_id: str, force: bool = False) -> AuditReport:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
+        cached = await _cached_report(openalex_id)
+        if cached:
+            return cached
+        if isinstance(exc, UpstreamRateLimitError):
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         raise HTTPException(status_code=502, detail=f"Audit failed: {exc}") from exc
+
+
+async def _cached_report(openalex_id: str) -> AuditReport | None:
+    short_id = short_openalex_id(openalex_id)
+    if not short_id:
+        return None
+    cached = await db.get_cached_audit(short_id)
+    if not cached or int(cached.get("report_version") or 0) < 2:
+        return None
+    report = AuditReport.model_validate(cached)
+    note = "A fresh rebuild could not reach public metadata sources. Showing the last saved report."
+    if note not in report.notes:
+        report.notes = [*report.notes, note]
+    report.cached = True
+    return report

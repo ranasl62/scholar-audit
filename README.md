@@ -90,6 +90,7 @@ See `.env.example`:
 
 - `DATABASE_URL`
 - `OPENALEX_EMAIL`
+- `OPENALEX_API_KEY` (optional free key; raises the daily OpenAlex budget)
 - `SEMANTIC_SCHOLAR_API_KEY` (optional)
 - `CORS_ORIGINS`
 - `NEXT_PUBLIC_API_URL`

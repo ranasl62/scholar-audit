@@ -16,6 +16,8 @@ class OpenAlexClient:
 
     def _params(self, extra: dict[str, Any] | None = None) -> dict[str, Any]:
         params: dict[str, Any] = {"mailto": settings.openalex_email}
+        if settings.openalex_api_key:
+            params["api_key"] = settings.openalex_api_key
         if extra:
             params.update(extra)
         return params

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     app_name: str = "ScholarAudit"
     database_url: str | None = None
     openalex_email: str = "scholaraudit@example.com"
+    openalex_api_key: str | None = None
     semantic_scholar_api_key: str | None = None
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     cache_ttl_days: int = 30
