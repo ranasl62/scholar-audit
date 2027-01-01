@@ -10,11 +10,24 @@ from app.models import CitationMetrics, CoverageMetrics, ProfileFingerprint, Qua
 
 
 def test_orcid_peer_review_and_affiliation_parse():
-    profile = parse_identity(
+    parsed = parse_identity(
         "0000-0001-5109-3700",
         {"name": {"given-names": {"value": "Laurel"}, "family-name": {"value": "Haak"}}},
         {
-            "works": {"group": [{}, {}]},
+            "works": {
+                "group": [
+                    {
+                        "work-summary": [
+                            {
+                                "external-ids": {
+                                    "external-id": [{"external-id-type": "doi", "external-id-value": "10.1000/xyz"}]
+                                }
+                            }
+                        ]
+                    },
+                    {"work-summary": []},
+                ]
+            },
             "peer-reviews": {
                 "group": [
                     {
@@ -54,12 +67,13 @@ def test_orcid_peer_review_and_affiliation_parse():
             "fundings": {"group": [{}]},
         },
     )
-    assert profile["display_name"] == "Laurel Haak"
-    assert profile["works_count"] == 2
-    assert profile["peer_reviews"][0]["organization"] == "Springer Nature"
-    assert profile["employment_count"] == 1
-    assert profile["funding_count"] == 1
-    service = service_profile(profile)
+    assert parsed["display_name"] == "Laurel Haak"
+    assert parsed["works_count"] == 2
+    assert parsed["work_dois"] == ["10.1000/xyz"]
+    assert parsed["peer_reviews"][0]["organization"] == "Springer Nature"
+    assert parsed["employment_count"] == 1
+    assert parsed["funding_count"] == 1
+    service = service_profile(parsed)
     assert service.peer_review_count == 1
     assert "incomplete coverage" in service.coverage_note.lower() or service.peer_review_count == 1
 

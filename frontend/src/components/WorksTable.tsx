@@ -28,7 +28,7 @@ export default function WorksTable({ works }: { works: WorkAudit[] }) {
         <div>
           <SectionHead title="Publications" />
           <p className="mt-1 text-sm text-muted">
-            {rows.length} of {works.length} works shown
+            {rows.length} of {works.length} identity-confirmed works shown
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">

@@ -22,6 +22,7 @@ from app.engine.contribution import (
 from app.engine.evaluation import (
     assign_work_review_priority,
     build_timeline,
+    computed_h_index,
     coverage_metrics,
     dimension_scores,
     evaluation_summary,
@@ -71,6 +72,7 @@ from app.engine.forensics import (
 )
 from app.models import CitationMetrics
 from app.engine.identifiers import normalize_doi, short_openalex_id
+from app.engine.identity import identity_flags, partition_author_works, profile_links
 from app.engine.scorer import (
     doi_coverage_ratio,
     grade_from_scores,
@@ -201,6 +203,8 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
             and cached.get("collaboration")
             and cached.get("contribution")
             and cached.get("service")
+            and cached.get("identity")
+            and cached.get("profile_links") is not None
         ):
             return AuditReport.model_validate(cached)
 
@@ -209,7 +213,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     if not author:
         raise FileNotFoundError("Author not found in OpenAlex")
 
-    works = await api.openalex.get_author_works(short_id)
+    cluster_works = await api.openalex.get_author_works(short_id)
     orcid_value = author.get("orcid")
     if orcid_value:
         orcid_value = str(orcid_value).rstrip("/").split("/")[-1]
@@ -217,6 +221,26 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         orcid_profile = await api.orcid.get_identity(orcid_value)
     except Exception:
         orcid_profile = None
+    cluster_dois = [normalize_doi(work.get("doi")) for work in cluster_works]
+    cluster_dois = [doi for doi in cluster_dois if doi]
+    identity_crossref = await api.crossref.get_works(cluster_dois[: settings.crossref_doi_limit])
+    works, held_out_works, identity = partition_author_works(
+        cluster_works,
+        author,
+        orcid_profile,
+        identity_crossref,
+    )
+    try:
+        semantic_author = await api.semantic.find_author(orcid_value, author.get("display_name"))
+    except Exception:
+        semantic_author = None
+    links = profile_links(
+        short_id,
+        orcid_value,
+        author.get("display_name") or "",
+        orcid_profile,
+        semantic_author,
+    )
     issns: list[str] = []
     for work in works:
         issns.extend(work_issns(work))
@@ -242,7 +266,13 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     sample_dois = prioritized[: settings.crossref_doi_limit]
     notes_crossref_gap = False
 
-    crossref_task = api.crossref.get_works(sample_dois)
+    missing_crossref = [doi for doi in sample_dois if doi not in identity_crossref]
+    async def crossref_task() -> dict:
+        extra = await api.crossref.get_works(missing_crossref) if missing_crossref else {}
+        merged = dict(identity_crossref)
+        merged.update(extra)
+        return merged
+
     semantic_task = api.semantic.batch_by_dois(dois[:100])
     ref_ids = collect_referenced_ids(works, limit_works=50)
     refs_task = api.openalex.get_works_by_ids(ref_ids[:200])
@@ -258,12 +288,14 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     citing_tasks = [api.openalex.get_citing_works(work.get("id") or "", per_page=70) for work in cited_works]
 
     crossref_map, semantic_map, referenced, named_reviews, *citing_lists = await asyncio.gather(
-        crossref_task,
+        crossref_task(),
         semantic_task,
         refs_task,
         named_reviews_coro,
         *citing_tasks,
     )
+    confirmed_dois = {doi for doi in dois}
+    crossref_map = {doi: message for doi, message in crossref_map.items() if doi in confirmed_dois}
 
     referenced_years = year_map(referenced)
     citing_works: list[dict[str, Any]] = []
@@ -274,6 +306,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     citing_works = citing_works[:200]
 
     flags = list(venue_flags)
+    flags.extend(identity_flags(identity, held_out_works))
     flags.extend(retraction_flags(works))
     flags.extend(duplicate_title_flags(works))
     flags.extend(duplicate_doi_flags(works))
@@ -468,6 +501,8 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     if orcid:
         orcid = str(orcid).rstrip("/").split("/")[-1]
     stats = author.get("summary_stats") or {}
+    analyzed_citations = sum(work.cited_by_count for work in work_audits)
+    analyzed_h = computed_h_index(work_audits)
 
     notes = [
         "Google Scholar is never scraped. Scholar URLs and screenshots are used only to extract a name, ORCID, or titles for OpenAlex disambiguation.",
@@ -486,6 +521,11 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         notes.append(
             "Crossref confirmed fewer than 70% of sampled DOIs, so unresolved-DOI indicators were not scored. "
             "Some of those records may be DataCite deposits or temporary lookup gaps."
+        )
+    notes.append(identity.summary)
+    if identity.mixed_cluster:
+        notes.append(
+            "Held-out OpenAlex works are listed separately and are not used in the grade, citation totals, or publication table."
         )
     if orcid_value and not orcid_profile:
         notes.append("ORCID public metadata was unavailable for identity cross-check.")
@@ -567,10 +607,10 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         full_name=author.get("display_name") or "Unknown",
         orcid=orcid,
         affiliation=affiliation,
-        h_index=stats.get("h_index"),
-        i10_index=stats.get("i10_index"),
-        works_count=int(author.get("works_count") or len(works)),
-        cited_by_count=int(author.get("cited_by_count") or 0),
+        h_index=analyzed_h if identity.mixed_cluster else stats.get("h_index"),
+        i10_index=sum(1 for work in work_audits if work.cited_by_count >= 10) if identity.mixed_cluster else stats.get("i10_index"),
+        works_count=len(work_audits) if identity.mixed_cluster else int(author.get("works_count") or len(works)),
+        cited_by_count=analyzed_citations if identity.mixed_cluster else int(author.get("cited_by_count") or 0),
         overall_grade=grade,
         quality_score=quality,
         risk_score=risk,
@@ -590,6 +630,9 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         service=service,
         topics=topics,
         evaluation=evaluation,
+        identity=identity,
+        held_out_works=held_out_works,
+        profile_links=links,
     )
     await db.save_audit(report.model_dump(mode="json"))
     return report

@@ -73,6 +73,12 @@ export default function GradeCard({ report }: { report: AuditReport }) {
             : ""}
           {report.evaluation?.provisional ? " Grade is provisional because evidence coverage is limited." : ""}
         </p>
+        {report.identity?.mixed_cluster && (
+          <p className="rounded-xl border border-clay/30 bg-clay/5 px-4 py-3 text-sm leading-6 text-ink">
+            {report.identity.summary} OpenAlex listed {report.identity.cluster_works_count} works and{" "}
+            {report.identity.cluster_cited_by_count.toLocaleString()} citations for this author cluster.
+          </p>
+        )}
       </div>
     </section>
   );

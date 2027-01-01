@@ -11,6 +11,35 @@ VenueTier = Literal["SCIMAGO", "DOAJ_VERIFIED", "UNINDEXED_VENUE", "REPOSITORY"]
 Grade = Literal["A+", "A", "B", "C", "D", "F"]
 
 
+class ProfileLink(BaseModel):
+    label: str
+    url: str
+    source: str
+
+
+class HeldOutWork(BaseModel):
+    work_id: str
+    title: str
+    doi: str | None = None
+    publication_year: int | None = None
+    venue_name: str | None = None
+    cited_by_count: int = 0
+    published_name: str | None = None
+    crossref_name: str | None = None
+    status: str
+    reason: str
+
+
+class IdentityCheck(BaseModel):
+    canonical_name: str
+    cluster_works_count: int = 0
+    cluster_cited_by_count: int = 0
+    confirmed_works_count: int = 0
+    held_out_count: int = 0
+    mixed_cluster: bool = False
+    summary: str = ""
+
+
 class AuthorCandidate(BaseModel):
     openalex_id: str
     display_name: str
@@ -299,4 +328,7 @@ class AuditReport(BaseModel):
     service: ServiceProfile | None = None
     topics: list[TopicShare] = Field(default_factory=list)
     evaluation: EvaluationSummary | None = None
+    identity: IdentityCheck | None = None
+    held_out_works: list[HeldOutWork] = Field(default_factory=list)
+    profile_links: list[ProfileLink] = Field(default_factory=list)
     raw: dict[str, Any] | None = None

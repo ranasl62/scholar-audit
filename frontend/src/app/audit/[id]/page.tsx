@@ -7,8 +7,10 @@ import ContributionPanel from "@/components/ContributionPanel";
 import Disclaimer from "@/components/Disclaimer";
 import EvaluationPanel from "@/components/EvaluationPanel";
 import GradeCard from "@/components/GradeCard";
+import HeldOutWorks from "@/components/HeldOutWorks";
 import MetricsPanel from "@/components/MetricsPanel";
 import NetworkPanel from "@/components/NetworkPanel";
+import ProfileLinks from "@/components/ProfileLinks";
 import ProfilePanel from "@/components/ProfilePanel";
 import QuartileChart from "@/components/QuartileChart";
 import RiskFlagList from "@/components/RiskFlagList";
@@ -18,6 +20,7 @@ import { AuditReport, fetchAudit } from "@/lib/api";
 
 const SECTIONS = [
   { id: "summary", label: "Summary" },
+  { id: "links", label: "Links" },
   { id: "evaluation", label: "Evaluation" },
   { id: "profile", label: "Profile" },
   { id: "contribution", label: "Contribution" },
@@ -26,6 +29,7 @@ const SECTIONS = [
   { id: "charts", label: "Charts" },
   { id: "indicators", label: "Indicators" },
   { id: "publications", label: "Publications" },
+  { id: "held-out", label: "Held out" },
 ];
 
 export default function AuditPage() {
@@ -92,7 +96,7 @@ export default function AuditPage() {
         <>
           <nav className="sticky top-[73px] z-20 -mx-1 overflow-x-auto rounded-xl border border-line bg-white/95 px-2 py-2 shadow-card backdrop-blur">
             <ul className="flex min-w-max gap-1">
-              {SECTIONS.map((section) => (
+              {SECTIONS.filter((section) => section.id !== "held-out" || (report.held_out_works || []).length > 0).map((section) => (
                 <li key={section.id}>
                   <a
                     href={`#${section.id}`}
@@ -105,6 +109,7 @@ export default function AuditPage() {
             </ul>
           </nav>
           <GradeCard report={report} />
+          <ProfileLinks report={report} />
           <EvaluationPanel report={report} />
           <ProfilePanel report={report} />
           <ContributionPanel report={report} />
@@ -116,6 +121,7 @@ export default function AuditPage() {
           </div>
           <RiskFlagList flags={report.flags} />
           <WorksTable works={report.works} />
+          <HeldOutWorks report={report} />
           <section className="card p-6 text-[15px] leading-7 text-ink md:p-8">
             <h2 className="font-serif text-xl text-ink">Sources and notes</h2>
             <p className="mt-2 text-muted">Sources: {report.sources.join(", ")}</p>

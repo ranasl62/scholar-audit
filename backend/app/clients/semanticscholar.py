@@ -9,6 +9,7 @@ from app.config import settings
 from app.engine.identifiers import normalize_doi
 
 S2_BATCH = "https://api.semanticscholar.org/graph/v1/paper/batch"
+S2_AUTHOR_SEARCH = "https://api.semanticscholar.org/graph/v1/author/search"
 logger = logging.getLogger(__name__)
 
 
@@ -17,6 +18,34 @@ class SemanticScholarClient:
         self.http = http
         if settings.semantic_scholar_api_key:
             self.http._client.headers["x-api-key"] = settings.semantic_scholar_api_key
+
+    async def find_author(self, orcid: str | None, name: str | None) -> dict[str, Any] | None:
+        query = (orcid or name or "").strip()
+        if not query:
+            return None
+        try:
+            payload = await self.http.get_json(
+                S2_AUTHOR_SEARCH,
+                params={"query": query, "limit": 5, "fields": "name,url,externalIds,homepage,paperCount"},
+            )
+        except Exception:
+            logger.warning("Semantic Scholar author lookup failed")
+            return None
+        results = (payload or {}).get("data") or []
+        if orcid:
+            for item in results:
+                external = item.get("externalIds") or {}
+                values = external.get("ORCID") or external.get("orcid") or []
+                if isinstance(values, str):
+                    values = [values]
+                if any(orcid.replace("-", "") in str(value).replace("-", "") for value in values):
+                    return item
+        name_key = (name or "").strip().lower()
+        if name_key:
+            for item in results:
+                if str(item.get("name") or "").strip().lower() == name_key:
+                    return item
+        return results[0] if len(results) == 1 else None
 
     async def batch_by_dois(self, dois: list[str]) -> dict[str, dict[str, Any]]:
         ids = []

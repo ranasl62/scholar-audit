@@ -60,6 +60,35 @@ export type WorkAudit = {
   crossref_orcid?: string | null;
 };
 
+export type ProfileLink = {
+  label: string;
+  url: string;
+  source: string;
+};
+
+export type HeldOutWork = {
+  work_id: string;
+  title: string;
+  doi?: string | null;
+  publication_year?: number | null;
+  venue_name?: string | null;
+  cited_by_count: number;
+  published_name?: string | null;
+  crossref_name?: string | null;
+  status: string;
+  reason: string;
+};
+
+export type IdentityCheck = {
+  canonical_name: string;
+  cluster_works_count: number;
+  cluster_cited_by_count: number;
+  confirmed_works_count: number;
+  held_out_count: number;
+  mixed_cluster: boolean;
+  summary: string;
+};
+
 export type AuditReport = {
   openalex_id: string;
   full_name: string;
@@ -222,6 +251,9 @@ export type AuditReport = {
     contribution_reading?: string;
     service_reading?: string;
   } | null;
+  identity?: IdentityCheck | null;
+  held_out_works?: HeldOutWork[];
+  profile_links?: ProfileLink[];
 };
 
 async function parseError(response: Response): Promise<string> {

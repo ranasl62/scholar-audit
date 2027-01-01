@@ -278,6 +278,9 @@ def dimension_scores(
     if any(flag.flag_code in {"ORCID_NAME_MISMATCH", "ORCID_AFFILIATION_MISMATCH", "CROSSREF_ORCID_MISMATCH"} for flag in flags):
         identity = max(identity - 30, 20)
         identity_bits.append("ORCID or Crossref identity records do not fully agree")
+    if any(flag.flag_code == "AUTHOR_CLUSTER_MIXED" for flag in flags):
+        identity = max(identity - 35, 20)
+        identity_bits.append("some OpenAlex works were held out because the published name did not confirm this profile")
     identity = min(identity, 100)
 
     impact = quality
