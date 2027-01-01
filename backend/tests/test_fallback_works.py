@@ -52,4 +52,5 @@ def test_orcid_records_without_crossref_still_build_works():
     assert len(works) == 1
     assert works[0]["title"] == "EHR Risk Framework"
     assert works[0]["publication_year"] == 2026
+    assert works[0]["primary_location"]["source"]["type"] == "repository"
     assert target_authorship(works[0], "A5132650616") is not None

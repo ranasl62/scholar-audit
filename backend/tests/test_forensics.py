@@ -308,3 +308,18 @@ def test_publication_burst_detection():
     flag = publication_burst_flag(works)
     assert flag is not None
     assert flag.flag_code == "PUBLICATION_BURST"
+
+
+def test_datacite_repository_names_are_not_venue_mismatches():
+    flags = crossref_consistency_flags(
+        {
+            "id": "W8",
+            "title": "EHR Risk Framework",
+            "doi": "10.5281/zenodo.21448693",
+            "type": "dataset",
+            "authorships": [],
+        },
+        {"container-title": ["Zenodo"], "agency": "datacite", "author": []},
+        "Zenodo (CERN European Organization for Nuclear Research)",
+    )
+    assert not any(flag.flag_code == "VENUE_NAME_MISMATCH" for flag in flags)

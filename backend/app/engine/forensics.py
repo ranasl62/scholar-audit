@@ -798,12 +798,16 @@ def crossref_consistency_flags(
             )
     container = " ".join(crossref_message.get("container-title") or [])
     work_type = (work.get("type") or "").lower()
-    if (
-        work_type not in {"book-chapter", "book", "monograph", "reference-entry", "paratext"}
-        and venue_name
-        and container
-        and title_overlap(venue_name, container) < 0.34
-    ):
+    venue_left = (venue_name or "").strip().lower()
+    venue_right = container.strip().lower()
+    contained = bool(venue_left and venue_right and (venue_left in venue_right or venue_right in venue_left))
+    skip_venue = (
+        work_type in {"book-chapter", "book", "monograph", "reference-entry", "paratext", "dataset", "preprint", "report"}
+        or crossref_message.get("agency") == "datacite"
+        or bool(doi and doi.startswith(DATACITE_PREFIXES))
+        or contained
+    )
+    if not skip_venue and venue_name and container and title_overlap(venue_name, container) < 0.34:
         flags.append(
             AuditFlag(
                 severity="LOW",

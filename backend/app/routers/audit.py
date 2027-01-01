@@ -85,7 +85,7 @@ async def _cached_report(openalex_id: str) -> AuditReport | None:
     if not short_id:
         return None
     cached = await db.get_cached_audit(short_id)
-    if not cached or int(cached.get("report_version") or 0) < 2:
+    if not cached or int(cached.get("report_version") or 0) < 3:
         return None
     report = AuditReport.model_validate(cached)
     note = "A fresh rebuild could not reach public metadata sources. Showing the last saved report."

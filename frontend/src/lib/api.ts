@@ -121,6 +121,7 @@ export type AuditReport = {
   framing: string;
   sources: string[];
   cached: boolean;
+  report_source?: string;
   generated_at: string;
   notes: string[];
   timeline?: { year: number; works: number; citations: number }[];

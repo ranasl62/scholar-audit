@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.clients.crossref import CrossrefClient
+from app.clients.datacite import DataCiteClient
 from app.clients.http import RateLimitedClient, UpstreamRateLimitError
 from app.clients.openalex import OpenAlexClient
 from app.clients.orcid import OrcidClient
@@ -94,6 +95,7 @@ class AuditClients:
         self.http = RateLimitedClient()
         self.openalex = OpenAlexClient(self.http)
         self.crossref = CrossrefClient(self.http)
+        self.datacite = DataCiteClient(self.http)
         self.semantic = SemanticScholarClient(self.http)
         self.orcid = OrcidClient(self.http)
 
@@ -202,6 +204,42 @@ def _search_message(results: list[dict[str, Any]], base: str | None) -> str | No
     return base
 
 
+async def _registry_map(
+    api: AuditClients,
+    dois: list[str],
+    existing: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    merged = dict(existing or {})
+    unique: list[str] = []
+    for doi in dois:
+        if doi and doi not in unique:
+            unique.append(doi)
+    missing = [doi for doi in unique if doi not in merged]
+    if not missing:
+        return merged
+    datacite_first = [doi for doi in missing if doi.startswith(DATACITE_PREFIXES)]
+    crossref_first = [doi for doi in missing if doi not in datacite_first]
+    if datacite_first:
+        try:
+            merged.update(await api.datacite.get_works(datacite_first))
+        except Exception:
+            pass
+    still_datacite = [doi for doi in datacite_first if doi not in merged]
+    lookup_crossref = crossref_first + still_datacite
+    if lookup_crossref:
+        try:
+            merged.update(await api.crossref.get_works(lookup_crossref))
+        except Exception:
+            pass
+    still = [doi for doi in unique if doi not in merged]
+    if still:
+        try:
+            merged.update(await api.datacite.get_works(still))
+        except Exception:
+            pass
+    return merged
+
+
 async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     short_id = short_openalex_id(openalex_id)
     if not short_id:
@@ -218,7 +256,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
             and cached.get("service")
             and cached.get("identity")
             and cached.get("profile_links") is not None
-            and int(cached.get("report_version") or 0) >= 2
+            and int(cached.get("report_version") or 0) >= 3
         ):
             return AuditReport.model_validate(cached)
 
@@ -244,13 +282,13 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         records = (orcid_profile or {}).get("work_records") or []
         fallback_dois = [normalize_doi(item.get("doi")) for item in records]
         fallback_dois = [doi for doi in fallback_dois if doi]
-        fallback_crossref = await api.crossref.get_works(fallback_dois[: settings.crossref_doi_limit])
+        fallback_crossref = await _registry_map(api, fallback_dois[: settings.crossref_doi_limit])
         cluster_works = works_from_orcid_and_crossref(records, author, fallback_crossref)
         if not cluster_works:
             raise UpstreamRateLimitError("https://api.openalex.org/works")
     cluster_dois = [normalize_doi(work.get("doi")) for work in cluster_works]
     cluster_dois = [doi for doi in cluster_dois if doi]
-    identity_crossref = await api.crossref.get_works(cluster_dois[: settings.crossref_doi_limit])
+    identity_crossref = await _registry_map(api, cluster_dois[: settings.crossref_doi_limit])
     works, held_out_works, identity = partition_author_works(
         cluster_works,
         author,
@@ -296,10 +334,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
 
     missing_crossref = [doi for doi in sample_dois if doi not in identity_crossref]
     async def crossref_task() -> dict:
-        extra = await api.crossref.get_works(missing_crossref) if missing_crossref else {}
-        merged = dict(identity_crossref)
-        merged.update(extra)
-        return merged
+        return await _registry_map(api, missing_crossref, identity_crossref)
 
     semantic_task = api.semantic.batch_by_dois(dois[:100])
     ref_ids = collect_referenced_ids(works, limit_works=50)
@@ -698,6 +733,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         sample_index=not db.using_postgres,
         contribution=contribution,
         service=service,
+        incomplete_source=works_fallback,
     )
     notes.append(
         f"Citing-works sample size: {len(citing_works)}. Frequent co-authors with 4+ shared papers: {len(coauthors)}."
@@ -706,20 +742,24 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         notes.append(
             f"{len(related_profiles)} other OpenAlex author profile(s) share a similar name. Confirm the intended identity before relying on the grade."
         )
+    datacite_hits = sum(1 for message in crossref_map.values() if message.get("agency") == "datacite")
+    if datacite_hits:
+        notes.append(f"DataCite records were used for {datacite_hits} DOI(s) not confirmed in Crossref.")
     if works_fallback:
         notes.append(
-            "OpenAlex works were temporarily unavailable. Publications were assembled from the public ORCID work list and Crossref DOI records."
+            "OpenAlex works were temporarily unavailable. Publications were assembled from the public ORCID work list, Crossref DOI records, and DataCite deposits."
         )
 
+    use_analyzed_counts = identity.mixed_cluster or works_fallback
     report = AuditReport(
         openalex_id=short_id,
         full_name=author.get("display_name") or "Unknown",
         orcid=orcid,
         affiliation=affiliation,
-        h_index=analyzed_h if identity.mixed_cluster else stats.get("h_index"),
-        i10_index=sum(1 for work in work_audits if work.cited_by_count >= 10) if identity.mixed_cluster else stats.get("i10_index"),
-        works_count=len(work_audits) if identity.mixed_cluster else int(author.get("works_count") or len(works)),
-        cited_by_count=analyzed_citations if identity.mixed_cluster else int(author.get("cited_by_count") or 0),
+        h_index=analyzed_h if use_analyzed_counts else stats.get("h_index"),
+        i10_index=sum(1 for work in work_audits if work.cited_by_count >= 10) if use_analyzed_counts else stats.get("i10_index"),
+        works_count=len(work_audits) if use_analyzed_counts else int(author.get("works_count") or len(works)),
+        cited_by_count=analyzed_citations if use_analyzed_counts else int(author.get("cited_by_count") or 0),
         overall_grade=grade,
         quality_score=quality,
         risk_score=risk,
@@ -743,7 +783,8 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         held_out_works=held_out_works,
         profile_links=links,
         related_profiles=related_profiles,
-        report_version=2,
+        report_version=3,
+        report_source="orcid_crossref" if works_fallback else "openalex",
     )
     if not works_fallback:
         await db.save_audit(report.model_dump(mode="json"))

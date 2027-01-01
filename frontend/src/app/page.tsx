@@ -6,8 +6,9 @@ import { useSearchParams } from "next/navigation";
 import AuthorSearchForm from "@/components/AuthorSearchForm";
 import Disclaimer from "@/components/Disclaimer";
 import { SearchResponse, resolveScreenshot, searchAuthors } from "@/lib/api";
+import { RecentAudit, readRecentAudits, rememberAudit } from "@/lib/recent";
 
-const SOURCES = ["OpenAlex", "Semantic Scholar", "Crossref", "ORCID", "DOI.org", "SCImago", "DOAJ"];
+const SOURCES = ["OpenAlex", "Semantic Scholar", "Crossref", "DataCite", "ORCID", "DOI.org", "SCImago", "DOAJ"];
 
 function HomePage() {
   const searchParams = useSearchParams();
@@ -18,6 +19,11 @@ function HomePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SearchResponse | null>(null);
+  const [recent, setRecent] = useState<RecentAudit[]>([]);
+
+  useEffect(() => {
+    setRecent(readRecentAudits());
+  }, []);
 
   async function runSearch(nextQuery = query, nextName = name) {
     setLoading(true);
@@ -67,6 +73,23 @@ function HomePage() {
           onSubmit={onSubmit}
         />
 
+        {!result && recent.length > 0 && (
+          <section className="mt-6 space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Recent audits</p>
+            <div className="flex flex-wrap gap-2">
+              {recent.map((item) => (
+                <Link
+                  key={item.openalex_id}
+                  href={`/audit/${item.openalex_id}`}
+                  className="rounded-full border border-line bg-white px-3 py-1.5 text-sm text-ink hover:border-navy/30"
+                >
+                  {item.display_name}
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
         {result && (
           <section className="mt-6 space-y-4">
             {result.message && <p className="text-[15px] leading-7 text-muted">{result.message}</p>}
@@ -83,6 +106,13 @@ function HomePage() {
                 <Link
                   key={candidate.openalex_id}
                   href={`/audit/${candidate.openalex_id}`}
+                  onClick={() =>
+                    rememberAudit({
+                      openalex_id: candidate.openalex_id,
+                      display_name: candidate.display_name,
+                      institution: candidate.institution,
+                    })
+                  }
                   className="card flex items-center justify-between gap-4 p-5 transition hover:-translate-y-0.5 hover:border-navy/30"
                 >
                   <div>

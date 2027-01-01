@@ -59,8 +59,8 @@ class SemanticScholarClient:
             if not chunk:
                 continue
             payload = None
-            delay = 2.0
-            for _ in range(4):
+            delay = 0.8
+            for _ in range(2):
                 try:
                     response = await self.http.request(
                         "POST",
@@ -71,7 +71,7 @@ class SemanticScholarClient:
                     )
                     if response.status_code == 429:
                         await asyncio.sleep(delay)
-                        delay = min(delay * 2, 12)
+                        delay = min(delay * 2, 4)
                         continue
                     response.raise_for_status()
                     payload = response.json()
@@ -79,7 +79,7 @@ class SemanticScholarClient:
                 except Exception:
                     logger.warning("Semantic Scholar batch lookup failed; retrying")
                     await asyncio.sleep(delay)
-                    delay = min(delay * 2, 12)
+                    delay = min(delay * 2, 4)
             if payload is None:
                 logger.warning("Semantic Scholar data unavailable for %s DOIs", len(chunk))
                 continue

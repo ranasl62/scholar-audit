@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.engine.forensics import DATACITE_PREFIXES
 from app.engine.identity import name_status
 from app.engine.identifiers import normalize_doi, normalize_orcid, short_openalex_id
 
@@ -14,6 +15,8 @@ CROSSREF_TYPE_MAP = {
     "dataset": "dataset",
     "report": "report",
     "dissertation": "dissertation",
+    "research-tool": "dataset",
+    "software": "dataset",
 }
 
 
@@ -40,12 +43,17 @@ def _issued_date(message: dict[str, Any] | None) -> str | None:
     return f"{year:04d}-{month:02d}-{day:02d}"
 
 
-def _source_type(crossref_type: str | None, venue_name: str | None) -> str:
+def _source_type(crossref_type: str | None, venue_name: str | None, doi: str | None = None) -> str:
     kind = (crossref_type or "").lower()
     venue = (venue_name or "").lower()
     if kind in {"proceedings-article", "proceedings"} or "conference" in venue or "proceedings" in venue:
         return "conference"
-    if kind in {"posted-content", "dataset"} or "zenodo" in venue or "arxiv" in venue:
+    if (
+        kind in {"posted-content", "dataset", "research-tool", "software"}
+        or "zenodo" in venue
+        or "arxiv" in venue
+        or (doi and doi.startswith(DATACITE_PREFIXES))
+    ):
         return "repository"
     if kind in {"journal-article", "journal"}:
         return "journal"
@@ -159,7 +167,7 @@ def work_from_public_record(
                 "display_name": venue,
                 "issn": issns,
                 "issn_l": issns[0] if issns else None,
-                "type": _source_type(str(crossref_type) if crossref_type else None, venue),
+                "type": _source_type(str(crossref_type) if crossref_type else None, venue, doi),
             },
         },
         "locations": [],

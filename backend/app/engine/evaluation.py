@@ -541,10 +541,11 @@ def evaluation_summary(
     sample_index: bool,
     contribution: ContributionMetrics | None = None,
     service: ServiceProfile | None = None,
+    incomplete_source: bool = False,
 ) -> EvaluationSummary:
     high = [flag for flag in flags if flag.severity == "HIGH"]
     medium = [flag for flag in flags if flag.severity == "MEDIUM"]
-    provisional = coverage.confidence < 0.55
+    provisional = coverage.confidence < 0.55 or incomplete_source
     if high or risk >= 50 or grade in {"D", "F"}:
         review_level = "ELEVATED_REVIEW"
         headline = "Read quality and risk separately: this profile needs manual review because high-severity indicators or a low effective grade were found."
@@ -554,7 +555,9 @@ def evaluation_summary(
     else:
         review_level = "ROUTINE_REVIEW"
         headline = "No high-severity integrity indicators were found in the sampled public metadata."
-    if provisional:
+    if provisional and incomplete_source:
+        headline += " The grade is provisional because OpenAlex works were unavailable and the report was assembled from ORCID, Crossref, and DataCite."
+    elif provisional:
         headline += " The grade is provisional because evidence coverage is limited."
 
     quality_reading = (

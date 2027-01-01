@@ -7,8 +7,8 @@ export default function SiteFooter() {
         <div>
           <p className="font-serif text-xl">ScholarAudit</p>
           <p className="mt-3 max-w-xl text-sm leading-7 text-white/80">
-            This site compiles public scholarly metadata from OpenAlex, Semantic Scholar, Crossref, ORCID, DOI.org,
-            SCImago, and DOAJ. It does not scrape Google Scholar. Reports are automated indicators, not findings of
+            This site compiles public scholarly metadata from OpenAlex, Semantic Scholar, Crossref, DataCite, ORCID,
+            DOI.org, SCImago, and DOAJ. It does not scrape Google Scholar. Reports are automated indicators, not findings of
             misconduct, and not a substitute for independent review.
           </p>
         </div>

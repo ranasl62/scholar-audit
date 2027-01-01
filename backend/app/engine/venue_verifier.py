@@ -4,6 +4,7 @@ from collections import Counter
 from typing import Any
 
 from app.engine.conferences import crossref_record_type, is_conference_work, publication_kind
+from app.engine.forensics import DATACITE_PREFIXES
 from app.engine.identifiers import extract_domain, normalize_doi, normalize_issn, root_domain, work_key
 from app.engine.journal_index import JournalRecord
 from app.models import AuditFlag, QuartileDistribution, VenueTier, WorkAudit
@@ -106,6 +107,10 @@ def classify_venue(
     if is_conference_work(work, crossref_message):
         return "CONFERENCE"
     if source_type in REPOSITORY_SOURCE_TYPES:
+        return "REPOSITORY"
+    if doi and doi.startswith(DATACITE_PREFIXES):
+        return "REPOSITORY"
+    if (crossref_message or {}).get("agency") == "datacite":
         return "REPOSITORY"
     if not doi and not issns:
         return "UNINDEXED_VENUE"

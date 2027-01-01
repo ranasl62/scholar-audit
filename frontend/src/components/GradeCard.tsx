@@ -27,10 +27,13 @@ function Bar({ label, value, tone }: { label: string; value: number; tone: strin
 }
 
 export default function GradeCard({ report }: { report: AuditReport }) {
+  const analyzed = report.works.length;
+  const listed = report.fingerprint?.author_works_count || report.works_count;
+  const worksLabel = analyzed !== listed ? `${analyzed} / ${listed}` : analyzed;
   const metrics: [string, string | number][] = [
     ["H-index", report.h_index ?? "—"],
     ["FWCI (mean)", report.score_breakdown.mean_fwci ?? "—"],
-    ["Works", report.works_count],
+    ["Works analyzed", worksLabel],
     ["Citations", report.cited_by_count.toLocaleString()],
     ["i10-index", report.i10_index ?? "—"],
     ["Citations / work", report.fingerprint?.citations_per_work ?? "—"],
@@ -71,8 +74,24 @@ export default function GradeCard({ report }: { report: AuditReport }) {
           {report.fingerprint?.career_stage
             ? ` Career stage: ${report.fingerprint.career_stage.replaceAll("_", " ").toLowerCase()}.`
             : ""}
-          {report.evaluation?.provisional ? " Grade is provisional because evidence coverage is limited." : ""}
+          {report.evaluation?.provisional
+            ? report.report_source === "orcid_crossref"
+              ? " Grade is provisional because OpenAlex works were unavailable."
+              : " Grade is provisional because evidence coverage is limited."
+            : ""}
         </p>
+        {report.report_source === "orcid_crossref" && (
+          <p className="rounded-xl border border-brass/30 bg-[#F8F1E6] px-4 py-3 text-sm leading-6 text-ink">
+            OpenAlex works were temporarily unavailable. This report uses the public ORCID work list plus Crossref and
+            DataCite DOI records. Treat the grade as provisional until OpenAlex works can be loaded.
+          </p>
+        )}
+        {analyzed !== listed && report.report_source !== "orcid_crossref" && (
+          <p className="rounded-xl border border-line bg-paper px-4 py-3 text-sm leading-6 text-ink">
+            {analyzed} identity-confirmed works are used in this report. OpenAlex listed {listed} works on the author
+            record.
+          </p>
+        )}
         {report.identity?.mixed_cluster && (
           <p className="rounded-xl border border-clay/30 bg-clay/5 px-4 py-3 text-sm leading-6 text-ink">
             {report.identity.summary} OpenAlex listed {report.identity.cluster_works_count} works and{" "}

@@ -18,6 +18,7 @@ import RiskFlagList from "@/components/RiskFlagList";
 import TimelineChart from "@/components/TimelineChart";
 import WorksTable from "@/components/WorksTable";
 import { AuditReport, fetchAudit } from "@/lib/api";
+import { rememberAudit } from "@/lib/recent";
 
 const SECTIONS = [
   { id: "summary", label: "Summary" },
@@ -39,6 +40,7 @@ export default function AuditPage() {
   const [report, setReport] = useState<AuditReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   async function load(force = false) {
     setError(null);
@@ -47,6 +49,11 @@ export default function AuditPage() {
     try {
       const payload = await fetchAudit(params.id, force);
       setReport(payload);
+      rememberAudit({
+        openalex_id: payload.openalex_id,
+        display_name: payload.full_name,
+        institution: payload.affiliation,
+      });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Audit failed");
     } finally {
@@ -60,15 +67,57 @@ export default function AuditPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.id]);
 
-  function downloadReport() {
-    if (!report) return;
-    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+  function downloadBlob(filename: string, blob: Blob) {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `scholaraudit-${report.openalex_id}.json`;
+    anchor.download = filename;
     anchor.click();
     URL.revokeObjectURL(url);
+  }
+
+  function downloadReport() {
+    if (!report) return;
+    downloadBlob(`scholaraudit-${report.openalex_id}.json`, new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+  }
+
+  function downloadCsv() {
+    if (!report) return;
+    const header = ["title", "year", "venue", "tier", "doi", "citations", "kind", "badges"];
+    const rows = report.works.map((work) =>
+      [
+        work.title,
+        work.publication_year ?? "",
+        work.venue_name ?? "",
+        work.venue_tier,
+        work.doi ?? "",
+        work.cited_by_count,
+        work.publication_kind ?? "",
+        work.badges.join("; "),
+      ]
+        .map((value) => `"${String(value).replaceAll('"', '""')}"`)
+        .join(","),
+    );
+    downloadBlob(`scholaraudit-${report.openalex_id}.csv`, new Blob([[header.join(","), ...rows].join("\n")], { type: "text/csv" }));
+  }
+
+  async function copyLink() {
+    const url = window.location.href;
+    try {
+      await Promise.race([
+        navigator.clipboard.writeText(url),
+        new Promise((_, reject) => window.setTimeout(() => reject(new Error("clipboard-timeout")), 500)),
+      ]);
+    } catch {
+      const field = document.createElement("textarea");
+      field.value = url;
+      document.body.appendChild(field);
+      field.select();
+      document.execCommand("copy");
+      field.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
   }
 
   return (
@@ -84,6 +133,12 @@ export default function AuditPage() {
             <>
               <button type="button" onClick={downloadReport} className="btn-secondary">
                 Download JSON
+              </button>
+              <button type="button" onClick={downloadCsv} className="btn-secondary">
+                Download CSV
+              </button>
+              <button type="button" onClick={() => void copyLink()} className="btn-secondary">
+                {copied ? "Copied" : "Copy link"}
               </button>
               <button type="button" onClick={() => window.print()} className="btn-secondary">
                 Print report

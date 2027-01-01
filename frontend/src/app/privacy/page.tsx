@@ -35,8 +35,9 @@ export default function PrivacyPage() {
       <section className="card space-y-3 p-6 text-[15px] leading-7 text-ink">
         <h2 className="font-serif text-xl text-ink">Public sources queried</h2>
         <p>
-          The service requests public records from OpenAlex, Semantic Scholar, Crossref, ORCID, DOI.org, and locally
-          loaded SCImago and DOAJ journal tables. Those providers receive the identifiers needed to answer the query.
+          The service requests public records from OpenAlex, Semantic Scholar, Crossref, DataCite, ORCID, DOI.org, and
+          locally loaded SCImago and DOAJ journal tables. Those providers receive the identifiers needed to answer the
+          query.
         </p>
       </section>
       <section className="card space-y-3 p-6 text-[15px] leading-7 text-ink">

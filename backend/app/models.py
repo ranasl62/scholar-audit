@@ -323,9 +323,11 @@ class AuditReport(BaseModel):
             "DOAJ",
             "ORCID",
             "DOI.org",
+            "DataCite",
         ]
     )
     cached: bool = False
+    report_source: str = "openalex"
     generated_at: datetime
     notes: list[str] = Field(default_factory=list)
     timeline: list[YearPoint] = Field(default_factory=list)
@@ -341,5 +343,5 @@ class AuditReport(BaseModel):
     held_out_works: list[HeldOutWork] = Field(default_factory=list)
     profile_links: list[ProfileLink] = Field(default_factory=list)
     related_profiles: list[AuthorCandidate] = Field(default_factory=list)
-    report_version: int = 2
+    report_version: int = 3
     raw: dict[str, Any] | None = None

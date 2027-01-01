@@ -106,3 +106,20 @@ def test_evaluation_separates_quality_and_risk():
     flagged = assign_work_review_priority(_work(badges=["Backdated DOI"], is_retracted=False))
     assert flagged.review_priority >= 40
     assert "Needs review" in flagged.badges
+    fallback = evaluation_summary(
+        29,
+        22,
+        "F",
+        flags,
+        works,
+        distribution,
+        citation,
+        coverage,
+        fingerprint,
+        dimensions,
+        queue,
+        sample_index=False,
+        incomplete_source=True,
+    )
+    assert fallback.provisional is True
+    assert "OpenAlex works were unavailable" in fallback.headline

@@ -19,7 +19,7 @@ After search, confirm the OpenAlex author before the audit runs.
 
 - Backend: FastAPI, httpx, pandas, Postgres/Supabase or a local journal sample
 - Frontend: Next.js 14, TypeScript, Tailwind, Recharts
-- Data: OpenAlex, Semantic Scholar Graph API, Crossref, ORCID, DOI.org, SCImago CSV, DOAJ CSV
+- Data: OpenAlex, Semantic Scholar Graph API, Crossref, DataCite, ORCID, DOI.org, SCImago CSV, DOAJ CSV
 
 ## Local run
 
@@ -100,6 +100,8 @@ See `.env.example`:
 Quality (0–100): FWCI, venue weights, influential-citation ratio, DOI coverage and sustained productivity.
 
 Conference papers are identified from OpenAlex work type, source type, venue name, and Crossref proceedings records. They are not treated as unindexed journals. Conference rank is not scored.
+
+If OpenAlex work lists are rate-limited, ScholarAudit assembles a provisional report from the public ORCID work list, Crossref, and DataCite. DataCite DOI prefixes such as Zenodo are classified as repository deposits.
 
 Risk (0–100): +25 per HIGH flag, +12 per MEDIUM, +5 per LOW.
 
