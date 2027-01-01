@@ -1,0 +1,1 @@
+"""ScholarAudit backend package."""

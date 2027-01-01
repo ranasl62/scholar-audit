@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-paper text-ink antialiased;
+  background-image:
+    radial-gradient(circle at top left, rgba(154, 112, 64, 0.12), transparent 32%),
+    radial-gradient(circle at top right, rgba(31, 107, 74, 0.08), transparent 28%);
+}
+
+.card {
+  @apply rounded-2xl border border-ink/10 bg-white/90 shadow-[0_10px_30px_rgba(16,32,51,0.05)];
+}

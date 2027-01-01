@@ -1,0 +1,595 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+from typing import Any
+
+from app.clients.crossref import CrossrefClient
+from app.clients.http import RateLimitedClient
+from app.clients.openalex import OpenAlexClient
+from app.clients.orcid import OrcidClient
+from app.clients.semanticscholar import SemanticScholarClient
+from app.config import settings
+from app.database import db
+from app.engine.contribution import (
+    contribution_metrics,
+    contributor_roles,
+    crossref_author_orcid,
+    crossref_orcid_mismatch_flags,
+    service_profile,
+    authorship_orcids,
+)
+from app.engine.evaluation import (
+    assign_work_review_priority,
+    build_timeline,
+    coverage_metrics,
+    dimension_scores,
+    evaluation_summary,
+    profile_fingerprint,
+    review_queue,
+)
+from app.engine.forensics import target_authorship
+from app.engine.forensics import (
+    DATACITE_PREFIXES,
+    affiliation_churn_flag,
+    author_role,
+    citation_concentration,
+    citation_concentration_flag,
+    citation_flags,
+    citation_percentile,
+    citation_source_gap_flags,
+    closed_collaboration_flag,
+    coauthor_citation_share,
+    collaboration_metrics,
+    collect_referenced_ids,
+    crossref_consistency_flags,
+    detect_backdating,
+    detect_temporal_reference_anomaly,
+    doi_prefix_concentration_flag,
+    duplicate_doi_flags,
+    duplicate_title_flags,
+    early_citation_cluster_flag,
+    early_citation_share,
+    frequent_coauthors,
+    future_year_flags,
+    hyperauthorship_flag,
+    independent_citation_flag,
+    metadata_consistency_flags,
+    missing_doi_flag,
+    near_duplicate_title_flags,
+    orcid_affiliation_flags,
+    orcid_identity_flags,
+    primary_topic_name,
+    publication_burst_flag,
+    retraction_flags,
+    self_citation_rate,
+    topic_drift_flag,
+    topic_shares,
+    unresolved_crossref_flags,
+    venue_concentration_flag,
+    year_map,
+)
+from app.models import CitationMetrics
+from app.engine.identifiers import normalize_doi, short_openalex_id
+from app.engine.scorer import (
+    doi_coverage_ratio,
+    grade_from_scores,
+    influential_ratio,
+    mean_fwci,
+    quality_score,
+    risk_score,
+    sustained_productivity,
+)
+from app.engine.venue_verifier import verify_venues, work_issns
+from app.models import AuditReport, AuthorCandidate, SearchResponse
+from app.engine.identifiers import parse_scholar_input
+
+
+class AuditClients:
+    def __init__(self) -> None:
+        self.http = RateLimitedClient()
+        self.openalex = OpenAlexClient(self.http)
+        self.crossref = CrossrefClient(self.http)
+        self.semantic = SemanticScholarClient(self.http)
+        self.orcid = OrcidClient(self.http)
+
+    async def aclose(self) -> None:
+        await self.http.aclose()
+
+
+clients: AuditClients | None = None
+
+
+def get_clients() -> AuditClients:
+    if clients is None:
+        raise RuntimeError("API clients are not initialized")
+    return clients
+
+
+def candidate_from_autocomplete(item: dict[str, Any]) -> AuthorCandidate:
+    openalex_id = short_openalex_id(item.get("id")) or ""
+    orcid = item.get("external_id")
+    if orcid and "orcid.org" in str(orcid):
+        orcid = str(orcid).rstrip("/").split("/")[-1]
+    return AuthorCandidate(
+        openalex_id=openalex_id,
+        display_name=item.get("display_name") or "Unknown",
+        orcid=orcid,
+        institution=item.get("hint"),
+        works_count=int(item.get("works_count") or 0),
+        cited_by_count=int(item.get("cited_by_count") or 0),
+        hint=item.get("hint"),
+    )
+
+
+def candidate_from_author(author: dict[str, Any]) -> AuthorCandidate:
+    institutions = author.get("last_known_institutions") or []
+    institution = institutions[0]["display_name"] if institutions else None
+    orcid = author.get("orcid")
+    if orcid:
+        orcid = str(orcid).rstrip("/").split("/")[-1]
+    return AuthorCandidate(
+        openalex_id=short_openalex_id(author.get("id")) or "",
+        display_name=author.get("display_name") or "Unknown",
+        orcid=orcid,
+        institution=institution,
+        works_count=int(author.get("works_count") or 0),
+        cited_by_count=int(author.get("cited_by_count") or 0),
+        hint=institution,
+    )
+
+
+async def resolve_search(query: str, fallback_name: str | None = None) -> SearchResponse:
+    parsed = parse_scholar_input(query)
+    api = get_clients()
+    kind = str(parsed["kind"])
+
+    if kind == "orcid" and parsed.get("orcid"):
+        author = await api.openalex.get_author(str(parsed["orcid"]))
+        candidates = [candidate_from_author(author)] if author else []
+        return SearchResponse(query=query, kind=kind, candidates=candidates)
+
+    if kind == "openalex" and parsed.get("openalex_id"):
+        author = await api.openalex.get_author(str(parsed["openalex_id"]))
+        candidates = [candidate_from_author(author)] if author else []
+        return SearchResponse(query=query, kind=kind, candidates=candidates)
+
+    if kind == "scholar_url":
+        name = (fallback_name or parsed.get("query") or "").strip()
+        if not name:
+            return SearchResponse(
+                query=query,
+                kind=kind,
+                needs_name=True,
+                scholar_user_id=parsed.get("scholar_user_id"),
+                message=(
+                    "Google Scholar pages are not fetched. Enter the researcher name shown on the "
+                    "profile so OpenAlex can disambiguate the author."
+                ),
+            )
+        results = await api.openalex.autocomplete_authors(name)
+        return SearchResponse(
+            query=query,
+            kind=kind,
+            scholar_user_id=parsed.get("scholar_user_id"),
+            extracted_name=name,
+            message="Select the matching OpenAlex author. Scholar profile IDs are not resolved by scraping.",
+            candidates=[candidate_from_autocomplete(item) for item in results],
+        )
+
+    name = (fallback_name or parsed.get("query") or query).strip()
+    results = await api.openalex.autocomplete_authors(name)
+    return SearchResponse(
+        query=query,
+        kind="name",
+        extracted_name=name,
+        candidates=[candidate_from_autocomplete(item) for item in results],
+    )
+
+
+async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
+    short_id = short_openalex_id(openalex_id)
+    if not short_id:
+        raise ValueError("Invalid OpenAlex author id")
+    if not force:
+        cached = await db.get_cached_audit(short_id)
+        if (
+            cached
+            and cached.get("evaluation")
+            and cached.get("fingerprint")
+            and (cached.get("evaluation") or {}).get("dimensions")
+            and cached.get("collaboration")
+            and cached.get("contribution")
+            and cached.get("service")
+        ):
+            return AuditReport.model_validate(cached)
+
+    api = get_clients()
+    author = await api.openalex.get_author(short_id)
+    if not author:
+        raise FileNotFoundError("Author not found in OpenAlex")
+
+    works = await api.openalex.get_author_works(short_id)
+    orcid_value = author.get("orcid")
+    if orcid_value:
+        orcid_value = str(orcid_value).rstrip("/").split("/")[-1]
+    try:
+        orcid_profile = await api.orcid.get_identity(orcid_value)
+    except Exception:
+        orcid_profile = None
+    issns: list[str] = []
+    for work in works:
+        issns.extend(work_issns(work))
+    journals = await db.lookup_journals(issns)
+    work_audits, venue_flags, distribution = verify_venues(
+        works,
+        journals,
+        emit_unindexed_ratio=db.using_postgres,
+    )
+
+    dois = [normalize_doi(work.get("doi")) for work in works]
+    dois = [doi for doi in dois if doi]
+    flagged_ids = {flag.work_id for flag in venue_flags if flag.work_id}
+    prioritized: list[str] = []
+    for work in works:
+        doi = normalize_doi(work.get("doi"))
+        wid = short_openalex_id(work.get("id"))
+        if doi and (wid in flagged_ids or work.get("is_retracted")):
+            prioritized.append(doi)
+    for doi in dois:
+        if doi not in prioritized:
+            prioritized.append(doi)
+    sample_dois = prioritized[: settings.crossref_doi_limit]
+    notes_crossref_gap = False
+
+    crossref_task = api.crossref.get_works(sample_dois)
+    semantic_task = api.semantic.batch_by_dois(dois[:100])
+    ref_ids = collect_referenced_ids(works, limit_works=50)
+    refs_task = api.openalex.get_works_by_ids(ref_ids[:200])
+    async def named_reviews_task() -> list:
+        try:
+            return await api.openalex.get_named_peer_reviews(short_id)
+        except Exception:
+            return []
+
+    named_reviews_coro = named_reviews_task()
+
+    cited_works = sorted(works, key=lambda item: int(item.get("cited_by_count") or 0), reverse=True)[:3]
+    citing_tasks = [api.openalex.get_citing_works(work.get("id") or "", per_page=70) for work in cited_works]
+
+    crossref_map, semantic_map, referenced, named_reviews, *citing_lists = await asyncio.gather(
+        crossref_task,
+        semantic_task,
+        refs_task,
+        named_reviews_coro,
+        *citing_tasks,
+    )
+
+    referenced_years = year_map(referenced)
+    citing_works: list[dict[str, Any]] = []
+    citing_by_paper: list[list[dict[str, Any]]] = []
+    for batch in citing_lists:
+        citing_by_paper.append(batch)
+        citing_works.extend(batch)
+    citing_works = citing_works[:200]
+
+    flags = list(venue_flags)
+    flags.extend(retraction_flags(works))
+    flags.extend(duplicate_title_flags(works))
+    flags.extend(duplicate_doi_flags(works))
+    flags.extend(near_duplicate_title_flags(works))
+    flags.extend(future_year_flags(works, settings.current_year))
+    hyper = hyperauthorship_flag(works)
+    if hyper:
+        flags.append(hyper)
+    drift = topic_drift_flag(works, settings.current_year)
+    if drift:
+        flags.append(drift)
+    burst = publication_burst_flag(works)
+    if burst:
+        flags.append(burst)
+    concentration_flag = citation_concentration_flag(works)
+    if concentration_flag:
+        flags.append(concentration_flag)
+    doi_gap = missing_doi_flag(works)
+    if doi_gap:
+        flags.append(doi_gap)
+    churn = affiliation_churn_flag(author, works, settings.current_year)
+    if churn:
+        flags.append(churn)
+    venue_repeat = venue_concentration_flag(work_audits)
+    if venue_repeat:
+        flags.append(venue_repeat)
+    prefix_flag = doi_prefix_concentration_flag(works)
+    if prefix_flag:
+        flags.append(prefix_flag)
+    collaboration = collaboration_metrics(works, short_id)
+    closed = closed_collaboration_flag(collaboration, len(works))
+    if closed:
+        flags.append(closed)
+    topics = topic_shares(works, author.get("topics"))
+    flags.extend(
+        orcid_identity_flags(
+            author.get("display_name") or "",
+            int(author.get("works_count") or len(works)),
+            orcid_profile,
+        )
+    )
+    flags.extend(orcid_affiliation_flags(author, works, orcid_profile))
+
+    work_by_id = {audit.work_id: audit for audit in work_audits}
+    work_by_doi = {audit.doi: audit for audit in work_audits if audit.doi}
+    raw_by_id = {short_openalex_id(work.get("id")) or "": work for work in works}
+    for audit in work_audits:
+        raw = raw_by_id.get(audit.work_id)
+        if not raw:
+            continue
+        position, corresponding = author_role(raw, short_id)
+        audit.author_position = position
+        audit.is_corresponding = corresponding
+        audit.citation_percentile = citation_percentile(raw)
+        audit.primary_topic = primary_topic_name(raw)
+        authorship = target_authorship(raw, short_id)
+        audit.contributor_roles = contributor_roles(authorship)
+        listed_orcids = authorship_orcids(authorship)
+        audit.authorship_orcid = next(iter(listed_orcids), None)
+        if audit.is_retracted and "Retracted" not in audit.badges:
+            audit.badges.append("Retracted")
+
+    for work in works[:50]:
+        anomaly = detect_temporal_reference_anomaly(work, referenced_years)
+        if anomaly:
+            flags.append(anomaly)
+            audit = work_by_id.get(anomaly.work_id or "")
+            if audit and "Time-travel refs" not in audit.badges:
+                audit.badges.append("Time-travel refs")
+
+    confirmed: set[str] = set()
+    for doi, message in crossref_map.items():
+        confirmed.add(doi)
+        work = next((item for item in works if normalize_doi(item.get("doi")) == doi), None)
+        if not work:
+            continue
+        backdated = detect_backdating(work, message)
+        audit = work_by_doi.get(doi)
+        if audit:
+            created = (message.get("created") or {}).get("date-time")
+            audit.crossref_created = created
+        if backdated:
+            flags.append(backdated)
+            if audit and "Backdated DOI" not in audit.badges:
+                audit.badges.append("Backdated DOI")
+        for extra in metadata_consistency_flags(work, message):
+            flags.append(extra)
+            if audit and extra.flag_code == "DOI_TITLE_MISMATCH" and "Title mismatch" not in audit.badges:
+                audit.badges.append("Title mismatch")
+            if audit and extra.flag_code == "PUBLICATION_YEAR_MISMATCH" and "Year mismatch" not in audit.badges:
+                audit.badges.append("Year mismatch")
+        for extra in crossref_consistency_flags(work, message, audit.venue_name if audit else None):
+            flags.append(extra)
+            if audit and extra.flag_code == "CROSSREF_AUTHOR_MISMATCH" and "Author mismatch" not in audit.badges:
+                audit.badges.append("Author mismatch")
+            if audit and extra.flag_code == "VENUE_NAME_MISMATCH" and "Venue mismatch" not in audit.badges:
+                audit.badges.append("Venue mismatch")
+        if audit:
+            audit.crossref_orcid = crossref_author_orcid(message, orcid_value, author.get("display_name") or "")
+
+    missing_dois = [doi for doi in sample_dois if doi not in crossref_map]
+    agencies: dict[str, str | None] = {}
+    if missing_dois:
+        agency_results = await asyncio.gather(
+            *[api.crossref.registration_agency(doi) for doi in missing_dois],
+            return_exceptions=True,
+        )
+        for doi, agency in zip(missing_dois, agency_results):
+            agencies[doi] = agency if isinstance(agency, str) else None
+    crossref_eligible = []
+    for doi in sample_dois:
+        if doi in crossref_map:
+            crossref_eligible.append(doi)
+            continue
+        agency = agencies.get(doi)
+        if doi.startswith(DATACITE_PREFIXES) or (agency and agency != "Crossref"):
+            continue
+        crossref_eligible.append(doi)
+    crossref_hits = sum(1 for doi in crossref_eligible if doi in crossref_map)
+    if crossref_eligible and crossref_hits / len(crossref_eligible) >= 0.7:
+        flags.extend(unresolved_crossref_flags(crossref_eligible, set(crossref_map)))
+    elif crossref_eligible:
+        notes_crossref_gap = True
+    else:
+        notes_crossref_gap = False
+
+    for doi, item in semantic_map.items():
+        audit = work_by_doi.get(doi)
+        if not audit:
+            continue
+        audit.influential_citation_count = item.get("influentialCitationCount")
+        audit.semantic_citation_count = item.get("citationCount")
+
+    flags.extend(
+        crossref_orcid_mismatch_flags(
+            works,
+            crossref_map,
+            orcid_value,
+            author.get("display_name") or "",
+        )
+    )
+    for flag in flags:
+        if flag.flag_code == "CROSSREF_ORCID_MISMATCH":
+            audit = work_by_id.get(flag.work_id or "")
+            if audit and "ORCID mismatch" not in audit.badges:
+                audit.badges.append("ORCID mismatch")
+
+    gap_flags, gap_share = citation_source_gap_flags(work_audits)
+    flags.extend(gap_flags)
+    for flag in gap_flags:
+        audit = work_by_id.get(flag.work_id or "")
+        if audit and "Citation source gap" not in audit.badges:
+            audit.badges.append("Citation source gap")
+
+    early_share = early_citation_share(cited_works, citing_by_paper)
+    early_flag = early_citation_cluster_flag(early_share, sum(len(batch) for batch in citing_by_paper))
+    if early_flag:
+        flags.append(early_flag)
+
+    coauthors = frequent_coauthors(works, short_id, min_shared=4)
+    flags.extend(citation_flags(short_id, citing_works, coauthors, sample_dois[:8]))
+    sampled_self = self_citation_rate(citing_works, short_id) if citing_works else None
+    sampled_coauthor = coauthor_citation_share(citing_works, short_id, coauthors) if citing_works else None
+    independent = None
+    if sampled_self is not None and sampled_coauthor is not None:
+        independent = round(max(0.0, 1.0 - sampled_self - sampled_coauthor), 4)
+    independent_flag = independent_citation_flag(sampled_self, sampled_coauthor, len(citing_works))
+    if independent_flag:
+        flags.append(independent_flag)
+
+    for audit in work_audits:
+        assign_work_review_priority(audit)
+
+    fwci_value = mean_fwci(work_audits)
+    if fwci_value is None:
+        cited = [work.cited_by_count for work in work_audits]
+        fwci_value = min((sum(cited) / max(len(cited), 1)) / 10.0, 3.0) if cited else 0.0
+
+    quality, breakdown = quality_score(
+        work_audits,
+        fwci_value,
+        influential_ratio(work_audits),
+        doi_coverage_ratio(work_audits, confirmed),
+        sustained_productivity(work_audits),
+    )
+    risk = risk_score(flags)
+    grade, effective = grade_from_scores(quality, risk)
+
+    institutions = author.get("last_known_institutions") or []
+    affiliation = institutions[0]["display_name"] if institutions else None
+    orcid = author.get("orcid")
+    if orcid:
+        orcid = str(orcid).rstrip("/").split("/")[-1]
+    stats = author.get("summary_stats") or {}
+
+    notes = [
+        "Google Scholar is never scraped. Scholar URLs and screenshots are used only to extract a name, ORCID, or titles for OpenAlex disambiguation.",
+        "Venue matching depends on the seeded SCImago and DOAJ journal tables.",
+        f"Crossref timestamps were checked for {crossref_hits} of {len(crossref_eligible)} Crossref-eligible DOIs "
+        f"({len(crossref_map)} records returned from {len(sample_dois)} sampled DOIs).",
+    ]
+    if not db.using_postgres:
+        notes.append(
+            "Running on the bundled local journal sample because DATABASE_URL is not connected. "
+            "Unindexed-ratio flags are suppressed until the full SCImago/DOAJ seed is loaded."
+        )
+    if not semantic_map:
+        notes.append("Semantic Scholar influential-citation data was unavailable; quality score was rescaled without that component.")
+    if notes_crossref_gap:
+        notes.append(
+            "Crossref confirmed fewer than 70% of sampled DOIs, so unresolved-DOI indicators were not scored. "
+            "Some of those records may be DataCite deposits or temporary lookup gaps."
+        )
+    if orcid_value and not orcid_profile:
+        notes.append("ORCID public metadata was unavailable for identity cross-check.")
+    elif orcid_profile:
+        notes.append(
+            f"ORCID lists {orcid_profile.get('works_count') or 0} work groups"
+            + (f" under the name {orcid_profile.get('display_name')}." if orcid_profile.get("display_name") else ".")
+        )
+        notes.append(
+            f"ORCID public peer-review deposits: {len(orcid_profile.get('peer_reviews') or [])}. "
+            "Empty peer-review sections are incomplete coverage because most journals do not deposit reviews."
+        )
+
+    citation_metrics = CitationMetrics(
+        citing_sample_size=len(citing_works),
+        self_citation_rate=round(sampled_self, 4) if sampled_self is not None else None,
+        coauthor_citation_share=round(sampled_coauthor, 4) if sampled_coauthor is not None else None,
+        citation_concentration_top3=None if citation_concentration(works) is None else round(citation_concentration(works) or 0, 4),
+        frequent_coauthor_count=len(coauthors),
+        independent_citation_rate=independent,
+        early_citation_share=early_share,
+        citation_source_gap_share=gap_share,
+    )
+    coverage = coverage_metrics(work_audits, crossref_hits, len(semantic_map), crossref_eligible=len(crossref_eligible))
+    contribution = contribution_metrics(
+        works,
+        short_id,
+        orcid_value,
+        crossref_map,
+        author.get("display_name") or "",
+        named_open_reviews=len(named_reviews or []),
+    )
+    service = service_profile(orcid_profile, named_reviews)
+    fingerprint = profile_fingerprint(
+        author,
+        work_audits,
+        citation_metrics,
+        settings.current_year,
+        collaboration=collaboration,
+        topics=topics,
+        orcid_works_count=None if not orcid_profile else int(orcid_profile.get("works_count") or 0),
+        contribution=contribution,
+    )
+    dimensions = dimension_scores(
+        quality,
+        flags,
+        work_audits,
+        distribution,
+        citation_metrics,
+        coverage,
+        fingerprint,
+        sample_index=not db.using_postgres,
+        contribution=contribution,
+        service=service,
+    )
+    queue = review_queue(flags, work_audits)
+    evaluation = evaluation_summary(
+        quality,
+        risk,
+        grade,
+        flags,
+        work_audits,
+        distribution,
+        citation_metrics,
+        coverage,
+        fingerprint,
+        dimensions,
+        queue,
+        sample_index=not db.using_postgres,
+        contribution=contribution,
+        service=service,
+    )
+    notes.append(
+        f"Citing-works sample size: {len(citing_works)}. Frequent co-authors with 4+ shared papers: {len(coauthors)}."
+    )
+
+    report = AuditReport(
+        openalex_id=short_id,
+        full_name=author.get("display_name") or "Unknown",
+        orcid=orcid,
+        affiliation=affiliation,
+        h_index=stats.get("h_index"),
+        i10_index=stats.get("i10_index"),
+        works_count=int(author.get("works_count") or len(works)),
+        cited_by_count=int(author.get("cited_by_count") or 0),
+        overall_grade=grade,
+        quality_score=quality,
+        risk_score=risk,
+        effective_score=round(effective, 2),
+        score_breakdown=breakdown,
+        quartile_distribution=distribution,
+        flags=flags,
+        works=work_audits,
+        generated_at=datetime.now(timezone.utc),
+        notes=notes,
+        timeline=build_timeline(work_audits),
+        citation_metrics=citation_metrics,
+        coverage=coverage,
+        fingerprint=fingerprint,
+        collaboration=collaboration,
+        contribution=contribution,
+        service=service,
+        topics=topics,
+        evaluation=evaluation,
+    )
+    await db.save_audit(report.model_dump(mode="json"))
+    return report

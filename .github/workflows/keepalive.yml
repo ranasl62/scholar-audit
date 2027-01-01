@@ -1,0 +1,40 @@
+name: supabase-keepalive
+
+on:
+  schedule:
+    - cron: "0 6 */4 * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Postgres
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "DATABASE_URL secret is not set"
+            exit 1
+          fi
+          python -m pip install --quiet asyncpg
+          python - <<'PY'
+          import asyncio, os, asyncpg
+
+          async def main():
+              conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+              value = await conn.fetchval("SELECT 1")
+              await conn.close()
+              if value != 1:
+                  raise SystemExit("unexpected ping result")
+              print("supabase ping ok")
+
+          asyncio.run(main())
+          PY
+      - name: Ping API health if configured
+        env:
+          API_URL: ${{ secrets.API_URL }}
+        run: |
+          if [ -n "$API_URL" ]; then
+            curl -fsS "$API_URL/health"
+          fi
