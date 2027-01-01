@@ -66,7 +66,7 @@ export default function WorksTable({ works }: { works: WorkAudit[] }) {
           </thead>
           <tbody>
             {rows.map((work) => (
-              <tr key={work.work_id} className="border-t border-line align-top transition hover:bg-paper/80">
+              <tr key={`${work.doi || ""}:${work.work_id}:${work.title}`} className="border-t border-line align-top transition hover:bg-paper/80">
                 <td className="whitespace-nowrap px-4 py-4 tabular-nums">{work.publication_year ?? "—"}</td>
                 <td className="px-4 py-4">
                   <div className="font-semibold text-ink">{work.title}</div>

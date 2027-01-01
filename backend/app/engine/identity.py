@@ -5,7 +5,7 @@ from typing import Any, Literal
 from urllib.parse import quote_plus
 
 from app.engine.forensics import target_authorship
-from app.engine.identifiers import normalize_doi, normalize_orcid, short_openalex_id, work_key
+from app.engine.identifiers import decode_markup, normalize_doi, normalize_orcid, short_openalex_id, work_key
 from app.models import AuditFlag, HeldOutWork, IdentityCheck, ProfileLink
 
 NameStatus = Literal["match", "mismatch", "uncertain", "unknown"]
@@ -233,10 +233,10 @@ def partition_author_works(
         held_out.append(
             HeldOutWork(
                 work_id=work_key(work),
-                title=work.get("title") or "Untitled",
+                title=decode_markup(work.get("title")) or "Untitled",
                 doi=normalize_doi(work.get("doi")),
                 publication_year=work.get("publication_year"),
-                venue_name=location,
+                venue_name=decode_markup(location),
                 cited_by_count=int(work.get("cited_by_count") or 0),
                 published_name=raw_name,
                 crossref_name=crossref_name,

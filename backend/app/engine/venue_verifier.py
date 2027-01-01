@@ -5,7 +5,7 @@ from typing import Any
 
 from app.engine.conferences import crossref_record_type, is_conference_work, publication_kind
 from app.engine.forensics import DATACITE_PREFIXES
-from app.engine.identifiers import extract_domain, normalize_doi, normalize_issn, root_domain, work_key
+from app.engine.identifiers import decode_markup, extract_domain, normalize_doi, normalize_issn, root_domain, work_key
 from app.engine.journal_index import JournalRecord
 from app.models import AuditFlag, QuartileDistribution, VenueTier, WorkAudit
 
@@ -247,10 +247,10 @@ def verify_venues(
         audits.append(
             WorkAudit(
                 work_id=work_key(work),
-                title=work.get("title") or "Untitled",
+                title=decode_markup(work.get("title")) or "Untitled",
                 doi=doi,
                 publication_year=year,
-                venue_name=source.get("display_name") or (journal.title if journal else None),
+                venue_name=decode_markup(source.get("display_name") or (journal.title if journal else None)),
                 issn=issns[0] if issns else None,
                 venue_tier=tier,
                 quartile=quartile,

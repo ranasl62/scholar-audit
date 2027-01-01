@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.clients.http import RateLimitedClient
-from app.engine.identifiers import normalize_doi, normalize_orcid
+from app.engine.identifiers import decode_markup, normalize_doi, normalize_orcid
 
 ORCID_BASE = "https://pub.orcid.org/v3.0"
 
@@ -109,8 +109,8 @@ def parse_work_records(activities: dict[str, Any] | None) -> list[dict[str, Any]
             doi = normalize_doi(item.get("external-id-value"))
             if doi:
                 break
-        title = (((summary.get("title") or {}).get("title") or {}).get("value")) or None
-        venue = ((summary.get("journal-title") or {}).get("value")) or None
+        title = decode_markup((((summary.get("title") or {}).get("title") or {}).get("value")) or None)
+        venue = decode_markup(((summary.get("journal-title") or {}).get("value")) or None)
         year = _year(summary.get("publication-date"))
         key = doi or str(title or summary.get("put-code") or "")
         if not key or key in seen:

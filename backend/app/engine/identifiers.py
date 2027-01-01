@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import html
 import re
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 ORCID_RE = re.compile(r"\b(\d{4}-\d{4}-\d{4}-\d{3}[\dXx])\b")
-OPENALEX_ID_RE = re.compile(r"\b([AWIS]\d+)\b", re.I)
+OPENALEX_ID_RE = re.compile(r"^[AWIS]\d+$", re.I)
 DOI_RE = re.compile(r"10\.\d{4,9}/[-._;()/:A-Z0-9]+", re.I)
 ISSN_RE = re.compile(r"\b(\d{4}-?\d{3}[\dXx])\b")
 
@@ -61,15 +63,39 @@ def normalize_orcid(value: str | None) -> str | None:
     return orcid
 
 
+def decode_markup(value: str | None) -> str | None:
+    if value is None:
+        return None
+    text = str(value)
+    for _ in range(3):
+        decoded = html.unescape(text)
+        if decoded == text:
+            break
+        text = decoded
+    return text
+
+
+def decode_tree(value: Any) -> Any:
+    if isinstance(value, str):
+        return decode_markup(value)
+    if isinstance(value, list):
+        return [decode_tree(item) for item in value]
+    if isinstance(value, dict):
+        return {key: decode_tree(item) for key, item in value.items()}
+    return value
+
+
 def short_openalex_id(value: str | None) -> str | None:
     if not value:
         return None
-    match = OPENALEX_ID_RE.search(str(value).upper().replace("HTTPS://OPENALEX.ORG/", ""))
-    if match:
-        return match.group(1).upper()
-    text = str(value).rstrip("/").split("/")[-1].upper()
-    if re.fullmatch(r"[AWIS]\d+", text):
-        return text
+    text = str(value).strip()
+    if not text:
+        return None
+    candidate = text.rstrip("/").split("/")[-1]
+    if OPENALEX_ID_RE.fullmatch(candidate):
+        return candidate.upper()
+    if OPENALEX_ID_RE.fullmatch(text):
+        return text.upper()
     return None
 
 

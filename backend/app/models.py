@@ -343,5 +343,5 @@ class AuditReport(BaseModel):
     held_out_works: list[HeldOutWork] = Field(default_factory=list)
     profile_links: list[ProfileLink] = Field(default_factory=list)
     related_profiles: list[AuthorCandidate] = Field(default_factory=list)
-    report_version: int = 3
+    report_version: int = 4
     raw: dict[str, Any] | None = None

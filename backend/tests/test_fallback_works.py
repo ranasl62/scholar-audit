@@ -54,3 +54,46 @@ def test_orcid_records_without_crossref_still_build_works():
     assert works[0]["publication_year"] == 2026
     assert works[0]["primary_location"]["source"]["type"] == "repository"
     assert target_authorship(works[0], "A5132650616") is not None
+
+
+def test_springer_dois_do_not_collapse_to_one_work_key():
+    works = works_from_orcid_and_crossref(
+        [
+            {"doi": "10.1007/s44163-026-02360-3", "title": "Heart disease prediction"},
+            {"doi": "10.1007/s44163-026-01378-x", "title": "CRuSE-Heart"},
+        ],
+        AUTHOR,
+        {
+            "10.1007/s44163-026-02360-3": {
+                "title": ["Feature-weighted calibrated tabular explainable AI"],
+                "container-title": ["Discover Artificial Intelligence"],
+                "type": "journal-article",
+            },
+            "10.1007/s44163-026-01378-x": {
+                "title": ["CRuSE-Heart"],
+                "container-title": ["Discover Artificial Intelligence"],
+                "type": "journal-article",
+            },
+        },
+    )
+    keys = [work_key(work) for work in works]
+    assert keys == ["10.1007/s44163-026-02360-3", "10.1007/s44163-026-01378-x"]
+
+
+def test_crossref_venue_entities_are_decoded_in_fallback_works():
+    work = work_from_public_record(
+        {"doi": "10.1109/qpain69676.2026.11546282", "title": "Glioma"},
+        AUTHOR,
+        {
+            "10.1109/qpain69676.2026.11546282": {
+                "title": ["AI-Enabled Early Brain Glioma Grade Classification"],
+                "container-title": [
+                    "2026 IEEE 2nd International Conference on Quantum Photonics, Artificial Intelligence &amp;amp; Networking (QPAIN)"
+                ],
+                "type": "proceedings-article",
+            }
+        },
+    )
+    assert work is not None
+    assert "&amp;" not in (work["primary_location"]["source"]["display_name"] or "")
+    assert "Networking" in (work["primary_location"]["source"]["display_name"] or "")

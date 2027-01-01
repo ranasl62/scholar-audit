@@ -29,7 +29,7 @@ export default function HeldOutWorks({ report }: { report: AuditReport }) {
           </thead>
           <tbody>
             {works.map((work) => (
-              <tr key={work.work_id} className="border-t border-line align-top">
+              <tr key={`${work.doi || ""}:${work.work_id}:${work.title}`} className="border-t border-line align-top">
                 <td className="whitespace-nowrap px-4 py-4 tabular-nums">{work.publication_year ?? "—"}</td>
                 <td className="px-4 py-4">
                   <div className="font-semibold text-ink">{work.title}</div>

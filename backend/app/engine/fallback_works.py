@@ -4,7 +4,7 @@ from typing import Any
 
 from app.engine.forensics import DATACITE_PREFIXES
 from app.engine.identity import name_status
-from app.engine.identifiers import normalize_doi, normalize_orcid, short_openalex_id
+from app.engine.identifiers import decode_markup, normalize_doi, normalize_orcid, short_openalex_id
 
 CROSSREF_TYPE_MAP = {
     "journal-article": "article",
@@ -139,10 +139,10 @@ def work_from_public_record(
 ) -> dict[str, Any] | None:
     doi = normalize_doi(record.get("doi"))
     message = crossref_map.get(doi or "") if doi else None
-    title = " ".join((message or {}).get("title") or []) or record.get("title")
+    title = decode_markup(" ".join((message or {}).get("title") or []) or record.get("title"))
     if not title and not doi:
         return None
-    venue = " ".join((message or {}).get("container-title") or []) or record.get("venue_name")
+    venue = decode_markup(" ".join((message or {}).get("container-title") or []) or record.get("venue_name"))
     crossref_type = (message or {}).get("type") or record.get("type")
     year = _issued_year(message) or record.get("publication_year")
     issns = (message or {}).get("ISSN") or []

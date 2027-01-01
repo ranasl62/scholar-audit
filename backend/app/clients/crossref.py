@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from app.clients.http import RateLimitedClient
 from app.config import settings
-from app.engine.identifiers import normalize_doi
+from app.engine.identifiers import decode_tree, normalize_doi
 
 CROSSREF_BASE = "https://api.crossref.org/works"
 
@@ -37,7 +37,7 @@ class CrossrefClient:
             )
         if not data:
             return None
-        return data.get("message") or data
+        return decode_tree(data.get("message") or data)
 
     async def get_works_batch(self, dois: list[str]) -> dict[str, dict[str, Any]]:
         if not dois:
@@ -59,7 +59,7 @@ class CrossrefClient:
             for item in items:
                 doi = normalize_doi(item.get("DOI") or item.get("doi"))
                 if doi:
-                    mapping[doi] = item
+                    mapping[doi] = decode_tree(item)
         return mapping
 
     async def get_works(self, dois: list[str]) -> dict[str, dict[str, Any]]:

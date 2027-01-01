@@ -5,7 +5,7 @@ from typing import Any
 from urllib.parse import quote
 
 from app.clients.http import RateLimitedClient
-from app.engine.identifiers import normalize_doi, normalize_orcid
+from app.engine.identifiers import decode_markup, normalize_doi, normalize_orcid
 
 DATACITE_BASE = "https://api.datacite.org/dois"
 
@@ -41,9 +41,11 @@ def datacite_to_crossref(payload: dict[str, Any] | None) -> dict[str, Any] | Non
         title = str(titles[0].get("title") or "")
     elif titles:
         title = str(titles[0])
+    title = decode_markup(title) or ""
     publisher = _attr(attributes, "publisher")
     if isinstance(publisher, dict):
         publisher = publisher.get("name")
+    publisher = decode_markup(str(publisher) if publisher else None)
     year = _attr(attributes, "publicationYear", "publication_year")
     types = _attr(attributes, "types") or {}
     resource = str(types.get("resourceTypeGeneral") or types.get("resource_type_general") or "").replace(" ", "").lower()

@@ -256,7 +256,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
             and cached.get("service")
             and cached.get("identity")
             and cached.get("profile_links") is not None
-            and int(cached.get("report_version") or 0) >= 3
+            and int(cached.get("report_version") or 0) >= 4
         ):
             return AuditReport.model_validate(cached)
 
@@ -791,7 +791,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         held_out_works=held_out_works,
         profile_links=links,
         related_profiles=related_profiles,
-        report_version=3,
+        report_version=4,
         report_source="orcid_crossref" if works_fallback else "openalex",
     )
     if not works_fallback:
