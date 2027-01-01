@@ -87,15 +87,46 @@ def parse_affiliations(activities: dict[str, Any] | None) -> list[dict[str, Any]
 
 def parse_work_dois(activities: dict[str, Any] | None) -> list[str]:
     dois: list[str] = []
-    for group in ((activities or {}).get("works") or {}).get("group") or []:
-        for summary in group.get("work-summary") or []:
-            for item in ((summary.get("external-ids") or {}).get("external-id") or []):
-                if str(item.get("external-id-type") or "").lower() != "doi":
-                    continue
-                doi = normalize_doi(item.get("external-id-value"))
-                if doi and doi not in dois:
-                    dois.append(doi)
+    for record in parse_work_records(activities):
+        doi = record.get("doi")
+        if doi and doi not in dois:
+            dois.append(doi)
     return dois
+
+
+def parse_work_records(activities: dict[str, Any] | None) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for group in ((activities or {}).get("works") or {}).get("group") or []:
+        summaries = group.get("work-summary") or []
+        if not summaries:
+            continue
+        summary = summaries[0]
+        doi = None
+        for item in ((summary.get("external-ids") or {}).get("external-id") or []):
+            if str(item.get("external-id-type") or "").lower() != "doi":
+                continue
+            doi = normalize_doi(item.get("external-id-value"))
+            if doi:
+                break
+        title = (((summary.get("title") or {}).get("title") or {}).get("value")) or None
+        venue = ((summary.get("journal-title") or {}).get("value")) or None
+        year = _year(summary.get("publication-date"))
+        key = doi or str(title or summary.get("put-code") or "")
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        records.append(
+            {
+                "doi": doi,
+                "title": title,
+                "venue_name": venue,
+                "publication_year": year,
+                "type": summary.get("type"),
+                "put_code": summary.get("put-code"),
+            }
+        )
+    return records
 
 
 def parse_researcher_urls(person: dict[str, Any] | None) -> list[dict[str, str]]:
@@ -125,6 +156,7 @@ def parse_identity(orcid: str, person: dict[str, Any] | None, activities: dict[s
         "display_name": display,
         "works_count": len(works),
         "work_dois": parse_work_dois(activities),
+        "work_records": parse_work_records(activities),
         "researcher_urls": parse_researcher_urls(person),
         "peer_reviews": peer_reviews,
         "affiliations": affiliations,

@@ -4,7 +4,7 @@ from collections import Counter
 from typing import Any
 
 from app.engine.forensics import target_authorship, title_overlap
-from app.engine.identifiers import normalize_doi, normalize_orcid, short_openalex_id
+from app.engine.identifiers import normalize_doi, normalize_orcid, short_openalex_id, work_key
 from app.models import (
     AffiliationRecord,
     AuditFlag,
@@ -167,7 +167,7 @@ def crossref_orcid_mismatch_flags(
                         f"which does not match the profile ORCID {expected}."
                     ),
                     affected_dois=[doi] if doi else [],
-                    work_id=short_openalex_id(work.get("id")),
+                    work_id=work_key(work),
                 )
             )
     return flags

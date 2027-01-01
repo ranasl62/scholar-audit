@@ -73,6 +73,12 @@ def short_openalex_id(value: str | None) -> str | None:
     return None
 
 
+def work_key(work: dict | None) -> str:
+    if not work:
+        return ""
+    return short_openalex_id(work.get("id")) or normalize_doi(work.get("doi")) or str(work.get("id") or "")
+
+
 def extract_domain(url: str | None) -> str | None:
     if not url:
         return None

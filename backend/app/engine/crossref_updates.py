@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.engine.identifiers import normalize_doi, short_openalex_id
+from app.engine.identifiers import normalize_doi, work_key
 from app.models import AuditFlag
 
 HIGH_UPDATE_TYPES = {"retraction", "withdrawal", "removal", "retract"}
@@ -52,7 +52,7 @@ def crossref_update_flags(
         doi = normalize_doi(work.get("doi"))
         if not doi:
             continue
-        work_id = short_openalex_id(work.get("id"))
+        work_id = work_key(work)
         if work_id and work_id in retracted_ids:
             continue
         updates = crossref_updates(crossref_map.get(doi))

@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from app.clients.crossref import created_datetime, created_year
-from app.engine.identifiers import normalize_doi, short_openalex_id
+from app.engine.identifiers import normalize_doi, short_openalex_id, work_key
 from app.models import AuditFlag, CollaborationMetrics, TopicShare, WorkAudit
 
 
@@ -54,7 +54,7 @@ def detect_backdating(
             f"({gap} year gap) for {work.get('title') or doi}."
         ),
         affected_dois=[doi] if doi else [],
-        work_id=short_openalex_id(work.get("id")),
+        work_id=work_key(work),
     )
 
 
@@ -82,7 +82,7 @@ def detect_temporal_reference_anomaly(
             f"{work.get('title') or 'Untitled'} ({claimed}) cites works published at least two years later: {sample}."
         ),
         affected_dois=[doi] if doi else [],
-        work_id=short_openalex_id(work.get("id")),
+        work_id=work_key(work),
     )
 
 
@@ -168,7 +168,7 @@ def retraction_flags(works: list[dict[str, Any]]) -> list[AuditFlag]:
                     flag_code="RETRACTED_PUBLICATION",
                     evidence=f"OpenAlex marks '{work.get('title') or 'Untitled'}' as retracted.",
                     affected_dois=[doi] if doi else [],
-                    work_id=short_openalex_id(work.get("id")),
+                    work_id=work_key(work),
                 )
             )
     return flags
@@ -224,7 +224,7 @@ def collect_referenced_ids(works: list[dict[str, Any]], limit_works: int = 50) -
 def year_map(works: list[dict[str, Any]]) -> dict[str, int]:
     mapping: dict[str, int] = {}
     for work in works:
-        short_id = short_openalex_id(work.get("id")) or str(work.get("id") or "").split("/")[-1]
+        short_id = work_key(work)
         year = work.get("publication_year")
         if short_id and year:
             mapping[short_id] = int(year)
@@ -288,7 +288,7 @@ def duplicate_title_flags(works: list[dict[str, Any]]) -> list[AuditFlag]:
                     f"across years {', '.join(str(year) for year in years) or 'unknown'}."
                 ),
                 affected_dois=dois,
-                work_id=short_openalex_id(items[0].get("id")),
+                work_id=work_key(items[0]),
             )
         )
     return flags[:8]
@@ -350,7 +350,7 @@ def future_year_flags(works: list[dict[str, Any]], current_year: int) -> list[Au
                     flag_code="FUTURE_PUBLICATION_YEAR",
                     evidence=f"'{work.get('title') or 'Untitled'}' is dated {year}, after the current year {current_year}.",
                     affected_dois=[doi] if doi else [],
-                    work_id=short_openalex_id(work.get("id")),
+                    work_id=work_key(work),
                 )
             )
     return flags
@@ -396,7 +396,7 @@ def metadata_consistency_flags(
                     f"'{crossref_title}' for DOI {doi}."
                 ),
                 affected_dois=[doi] if doi else [],
-                work_id=short_openalex_id(work.get("id")),
+                work_id=work_key(work),
             )
         )
     claimed = work.get("publication_year")
@@ -411,7 +411,7 @@ def metadata_consistency_flags(
                     f"for '{work.get('title') or doi}'."
                 ),
                 affected_dois=[doi] if doi else [],
-                work_id=short_openalex_id(work.get("id")),
+                work_id=work_key(work),
             )
         )
     return flags
@@ -513,7 +513,7 @@ def duplicate_doi_flags(works: list[dict[str, Any]]) -> list[AuditFlag]:
                 flag_code="DUPLICATE_DOI",
                 evidence=f"{len(items)} OpenAlex records share DOI {doi}: {titles}.",
                 affected_dois=[doi],
-                work_id=short_openalex_id(items[0].get("id")),
+                work_id=work_key(items[0]),
             )
         )
     return flags[:6]
@@ -528,7 +528,7 @@ def near_duplicate_title_flags(works: list[dict[str, Any]], threshold: float = 0
     flags: list[AuditFlag] = []
     seen: set[tuple[str, str]] = set()
     for index, left in enumerate(indexed):
-        left_id = short_openalex_id(left.get("id")) or str(index)
+        left_id = work_key(left) or str(index)
         left_title = normalize_title(left.get("title"))
         for right in indexed[index + 1 :]:
             right_title = normalize_title(right.get("title"))
@@ -537,7 +537,7 @@ def near_duplicate_title_flags(works: list[dict[str, Any]], threshold: float = 0
             overlap = title_overlap(left.get("title"), right.get("title"))
             if overlap < threshold:
                 continue
-            right_id = short_openalex_id(right.get("id")) or ""
+            right_id = work_key(right)
             pair = tuple(sorted((left_id, right_id)))
             if pair in seen:
                 continue
@@ -593,7 +593,7 @@ def hyperauthorship_flag(works: list[dict[str, Any]]) -> AuditFlag | None:
             "This can be normal in some fields and should be compared with the author's usual collaboration pattern."
         ),
         affected_dois=[doi for doi in dois if doi][:12],
-        work_id=short_openalex_id(heavy[0].get("id")),
+        work_id=work_key(heavy[0]),
     )
 
 
@@ -793,7 +793,7 @@ def crossref_consistency_flags(
                         f"OpenAlex and Crossref author lists overlap only {overlap:.0%} for '{work.get('title') or doi}'."
                     ),
                     affected_dois=[doi] if doi else [],
-                    work_id=short_openalex_id(work.get("id")),
+                    work_id=work_key(work),
                 )
             )
     container = " ".join(crossref_message.get("container-title") or [])
@@ -810,7 +810,7 @@ def crossref_consistency_flags(
                 flag_code="VENUE_NAME_MISMATCH",
                 evidence=f"OpenAlex venue '{venue_name}' differs from Crossref container '{container}' for DOI {doi}.",
                 affected_dois=[doi] if doi else [],
-                work_id=short_openalex_id(work.get("id")),
+                work_id=work_key(work),
             )
         )
     return flags

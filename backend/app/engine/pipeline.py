@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.clients.crossref import CrossrefClient
-from app.clients.http import RateLimitedClient
+from app.clients.http import RateLimitedClient, UpstreamRateLimitError
 from app.clients.openalex import OpenAlexClient
 from app.clients.orcid import OrcidClient
 from app.clients.semanticscholar import SemanticScholarClient
@@ -85,7 +85,8 @@ from app.engine.scorer import (
 )
 from app.engine.venue_verifier import refine_venues_with_crossref, verify_venues, work_issns
 from app.models import AuditFlag, AuditReport, AuthorCandidate, SearchResponse
-from app.engine.identifiers import parse_scholar_input
+from app.engine.fallback_works import works_from_orcid_and_crossref
+from app.engine.identifiers import parse_scholar_input, work_key
 
 
 class AuditClients:
@@ -226,7 +227,6 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     if not author:
         raise FileNotFoundError("Author not found in OpenAlex")
 
-    cluster_works = await api.openalex.get_author_works(short_id)
     orcid_value = author.get("orcid")
     if orcid_value:
         orcid_value = str(orcid_value).rstrip("/").split("/")[-1]
@@ -234,6 +234,20 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         orcid_profile = await api.orcid.get_identity(orcid_value)
     except Exception:
         orcid_profile = None
+    works_fallback = False
+    try:
+        cluster_works = await api.openalex.get_author_works(short_id)
+    except UpstreamRateLimitError:
+        cluster_works = []
+        works_fallback = True
+    if works_fallback:
+        records = (orcid_profile or {}).get("work_records") or []
+        fallback_dois = [normalize_doi(item.get("doi")) for item in records]
+        fallback_dois = [doi for doi in fallback_dois if doi]
+        fallback_crossref = await api.crossref.get_works(fallback_dois[: settings.crossref_doi_limit])
+        cluster_works = works_from_orcid_and_crossref(records, author, fallback_crossref)
+        if not cluster_works:
+            raise UpstreamRateLimitError("https://api.openalex.org/works")
     cluster_dois = [normalize_doi(work.get("doi")) for work in cluster_works]
     cluster_dois = [doi for doi in cluster_dois if doi]
     identity_crossref = await api.crossref.get_works(cluster_dois[: settings.crossref_doi_limit])
@@ -271,7 +285,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     prioritized: list[str] = []
     for work in works:
         doi = normalize_doi(work.get("doi"))
-        wid = short_openalex_id(work.get("id"))
+        wid = work_key(work)
         if doi and (wid in flagged_ids or work.get("is_retracted")):
             prioritized.append(doi)
     for doi in dois:
@@ -289,13 +303,26 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
 
     semantic_task = api.semantic.batch_by_dois(dois[:100])
     ref_ids = collect_referenced_ids(works, limit_works=50)
-    refs_task = api.openalex.get_works_by_ids(ref_ids[:200])
+
     async def named_reviews_task() -> list:
         try:
             return await api.openalex.get_named_peer_reviews(short_id)
         except Exception:
             return []
 
+    async def referenced_task() -> list:
+        try:
+            return await api.openalex.get_works_by_ids(ref_ids[:200])
+        except Exception:
+            return []
+
+    async def citing_task(work_id: str) -> list:
+        try:
+            return await api.openalex.get_citing_works(work_id, per_page=70)
+        except Exception:
+            return []
+
+    refs_task = referenced_task()
     named_reviews_coro = named_reviews_task()
 
     async def related_profiles_task() -> list[AuthorCandidate]:
@@ -319,7 +346,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     related_profiles_coro = related_profiles_task()
 
     cited_works = sorted(works, key=lambda item: int(item.get("cited_by_count") or 0), reverse=True)[:3]
-    citing_tasks = [api.openalex.get_citing_works(work.get("id") or "", per_page=70) for work in cited_works]
+    citing_tasks = [citing_task(work.get("id") or "") for work in cited_works]
 
     crossref_map, semantic_map, referenced, named_reviews, related_profiles, *citing_lists = await asyncio.gather(
         crossref_task(),
@@ -357,7 +384,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     flags = list(venue_flags)
     flags.extend(identity_flags(identity, held_out_works))
     flags.extend(retraction_flags(works))
-    retracted_ids = {short_openalex_id(work.get("id")) or "" for work in works if work.get("is_retracted")}
+    retracted_ids = {work_key(work) for work in works if work.get("is_retracted")}
     flags.extend(duplicate_title_flags(works))
     flags.extend(duplicate_doi_flags(works))
     flags.extend(near_duplicate_title_flags(works))
@@ -402,7 +429,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
 
     work_by_id = {audit.work_id: audit for audit in work_audits}
     work_by_doi = {audit.doi: audit for audit in work_audits if audit.doi}
-    raw_by_id = {short_openalex_id(work.get("id")) or "": work for work in works}
+    raw_by_id = {work_key(work): work for work in works}
     for audit in work_audits:
         raw = raw_by_id.get(audit.work_id)
         if not raw:
@@ -679,6 +706,10 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         notes.append(
             f"{len(related_profiles)} other OpenAlex author profile(s) share a similar name. Confirm the intended identity before relying on the grade."
         )
+    if works_fallback:
+        notes.append(
+            "OpenAlex works were temporarily unavailable. Publications were assembled from the public ORCID work list and Crossref DOI records."
+        )
 
     report = AuditReport(
         openalex_id=short_id,
@@ -714,5 +745,6 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         related_profiles=related_profiles,
         report_version=2,
     )
-    await db.save_audit(report.model_dump(mode="json"))
+    if not works_fallback:
+        await db.save_audit(report.model_dump(mode="json"))
     return report

@@ -4,7 +4,7 @@ from collections import Counter
 from typing import Any
 
 from app.engine.conferences import crossref_record_type, is_conference_work, publication_kind
-from app.engine.identifiers import extract_domain, normalize_doi, normalize_issn, root_domain, short_openalex_id
+from app.engine.identifiers import extract_domain, normalize_doi, normalize_issn, root_domain, work_key
 from app.engine.journal_index import JournalRecord
 from app.models import AuditFlag, QuartileDistribution, VenueTier, WorkAudit
 
@@ -193,7 +193,7 @@ def verify_venues(
                         f"{journal.title}, whose SCImago coverage ends in {journal.coverage_end_year}."
                     ),
                     affected_dois=[doi] if doi else [],
-                    work_id=short_openalex_id(work.get("id")),
+                    work_id=work_key(work),
                 )
             )
             badges.append("Post-coverage venue")
@@ -217,7 +217,7 @@ def verify_venues(
                         f"{domain} differs from official domain {official}."
                     ),
                     affected_dois=[doi] if doi else [],
-                    work_id=short_openalex_id(work.get("id")),
+                    work_id=work_key(work),
                 )
             )
             badges.append("Domain mismatch")
@@ -241,7 +241,7 @@ def verify_venues(
 
         audits.append(
             WorkAudit(
-                work_id=short_openalex_id(work.get("id")) or "",
+                work_id=work_key(work),
                 title=work.get("title") or "Untitled",
                 doi=doi,
                 publication_year=year,
@@ -284,7 +284,7 @@ def refine_venues_with_crossref(
     audits: list[WorkAudit],
     crossref_map: dict[str, dict[str, Any]],
 ) -> QuartileDistribution:
-    raw_by_id = {short_openalex_id(work.get("id")) or "": work for work in works}
+    raw_by_id = {work_key(work): work for work in works}
     for audit in audits:
         message = crossref_map.get(audit.doi or "")
         if not message:
