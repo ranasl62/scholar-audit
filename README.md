@@ -1,6 +1,6 @@
 # ScholarAudit
 
-ScholarAudit reviews an academic profile from **public scholarly metadata**. It reports research quality, journal indexing, citation patterns, DOI timestamps, authorship contribution, and ORCID service records.
+ScholarAudit reviews an academic profile from **public scholarly metadata**. It reports research quality, journal and conference venues, citation patterns, DOI timestamps, authorship contribution, and ORCID service records.
 
 Findings are labeled **Statistical, Temporal & Venue Risk Indicators**. They are not findings of fraud or misconduct. ScholarAudit is not responsible for any claim made from these reports.
 
@@ -97,6 +97,8 @@ See `.env.example`:
 ## Scoring
 
 Quality (0–100): FWCI, venue weights, influential-citation ratio, DOI coverage and sustained productivity.
+
+Conference papers are identified from OpenAlex work type, source type, venue name, and Crossref proceedings records. They are not treated as unindexed journals. Conference rank is not scored.
 
 Risk (0–100): +25 per HIGH flag, +12 per MEDIUM, +5 per LOW.
 

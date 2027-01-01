@@ -51,9 +51,9 @@ export default function HomePage() {
               Review an academic profile from public scholarly records.
             </h1>
             <p className="mt-4 max-w-2xl text-[17px] leading-8 text-white/85">
-              ScholarAudit evaluates research quality, journal indexing, citation patterns, DOI timestamps, authorship
-              contribution, and ORCID service records. Google Scholar is never scraped. Findings are reported as
-              Statistical, Temporal & Venue Risk Indicators.
+              ScholarAudit evaluates research quality, journal and conference venues, citation patterns, DOI timestamps,
+              authorship contribution, and ORCID service records. Google Scholar is never scraped. Findings are reported
+              as Statistical, Temporal & Venue Risk Indicators.
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
               {SOURCES.map((source) => (

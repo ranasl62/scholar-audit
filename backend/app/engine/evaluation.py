@@ -43,7 +43,7 @@ def coverage_metrics(
     crossref_eligible: int | None = None,
 ) -> CoverageMetrics:
     doi_count = sum(1 for work in works if work.doi)
-    venue_matched = sum(1 for work in works if work.venue_tier in {"SCIMAGO", "DOAJ_VERIFIED"})
+    venue_matched = sum(1 for work in works if work.venue_tier in {"SCIMAGO", "DOAJ_VERIFIED", "CONFERENCE"})
     analyzed = len(works) or 1
     crossref_base = doi_count if crossref_eligible is None else crossref_eligible
     confidence = (
@@ -144,6 +144,7 @@ def assign_work_review_priority(work: WorkAudit) -> WorkAudit:
         "Domain mismatch": 40,
         "ORCID mismatch": 40,
         "Unindexed": 8,
+        "Crossref update": 25,
     }
     for badge, weight in badge_weights.items():
         if badge in work.badges:
@@ -177,6 +178,8 @@ def profile_fingerprint(
     topics: list[TopicShare] | None = None,
     orcid_works_count: int | None = None,
     contribution: ContributionMetrics | None = None,
+    orcid_listed_doi_count: int | None = None,
+    orcid_doi_overlap: int | None = None,
 ) -> ProfileFingerprint:
     years = sorted(work.publication_year for work in works if work.publication_year)
     citations = [work.cited_by_count for work in works]
@@ -192,6 +195,9 @@ def profile_fingerprint(
     orcid = author.get("orcid")
     type_counts = Counter(work.work_type or "unknown" for work in works)
     repo_share = sum(1 for work in works if work.venue_tier == "REPOSITORY" or work.work_type in {"preprint", "dataset", "software"})
+    conference_share = None if not works else round(sum(1 for work in works if work.venue_tier == "CONFERENCE" or work.publication_kind == "conference") / len(works), 4)
+    oa_known = [work for work in works if work.is_oa is not None]
+    oa_share = None if not oa_known else round(sum(1 for work in oa_known if work.is_oa) / len(oa_known), 4)
     independent = citation_metrics.independent_citation_rate
     return ProfileFingerprint(
         career_start=career_start,
@@ -237,6 +243,10 @@ def profile_fingerprint(
         lead_contribution_share=contribution.lead_contribution_share if contribution else None,
         credit_role_coverage=contribution.credit_role_coverage if contribution else None,
         authorship_orcid_share=contribution.authorship_orcid_share if contribution else None,
+        conference_share=conference_share,
+        oa_share=oa_share,
+        orcid_listed_doi_count=orcid_listed_doi_count,
+        orcid_doi_overlap=orcid_doi_overlap,
     )
 
 
@@ -292,11 +302,13 @@ def dimension_scores(
 
     journalish = [work for work in works if work.venue_tier != "REPOSITORY"]
     indexed = distribution.Q1 + distribution.Q2 + distribution.Q3 + distribution.Q4 + distribution.DOAJ
-    venue_score = int(round(100 * indexed / max(len(journalish), 1))) if journalish else 40
+    classified = indexed + distribution.Conference
+    venue_score = int(round(100 * (indexed + 0.6 * distribution.Conference) / max(len(journalish), 1))) if journalish else 40
     venue_incomplete = sample_index
     venue_detail = (
-        f"{indexed} indexed matches among {len(journalish)} non-repository works. "
-        + ("Local SCImago/DOAJ sample is incomplete." if sample_index else "Venue tables were queried from the seeded index.")
+        f"{indexed} SCImago/DOAJ matches and {distribution.Conference} conference paper(s) among {len(journalish)} non-repository works "
+        f"({classified} classified). "
+        + ("Local SCImago/DOAJ sample is incomplete. Conference rank is not scored." if sample_index else "Venue tables were queried from the seeded index. Conference rank is not scored.")
     )
 
     temporal_codes = {
@@ -566,6 +578,10 @@ def evaluation_summary(
         strengths.append(f"Quality score is {quality}/100; impact metrics are usable even if the overall grade is pulled down by risk.")
     if distribution.Q1 + distribution.Q2 >= max(3, len(works) // 4):
         strengths.append(f"{distribution.Q1 + distribution.Q2} works map to SCImago Q1/Q2 venues.")
+    if distribution.Conference:
+        strengths.append(
+            f"{distribution.Conference} work(s) are identified as conference papers from OpenAlex or Crossref metadata."
+        )
     if coverage.works_with_doi / max(coverage.works_analyzed, 1) >= 0.7:
         strengths.append("Most analyzed works have DOIs that can be checked against Crossref.")
     if citation_metrics.self_citation_rate is not None and citation_metrics.self_citation_rate <= 0.15:
@@ -595,11 +611,11 @@ def evaluation_summary(
 
     for flag in high + medium:
         concerns.append(f"{flag.flag_code.replace('_', ' ').title()}: {flag.evidence}")
-    if sample_index:
+    if sample_index and distribution.Unindexed:
         concerns.append(
             f"{distribution.Unindexed} analyzed works are unmatched in the current local SCImago/DOAJ sample; this is an index-coverage limit, not a venue verdict."
         )
-    elif distribution.Unindexed > distribution.Q1 + distribution.DOAJ and works:
+    elif distribution.Unindexed > distribution.Q1 + distribution.DOAJ + distribution.Conference and works:
         concerns.append(
             f"{distribution.Unindexed} analyzed works are unindexed in the current SCImago/DOAJ tables."
         )

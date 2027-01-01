@@ -9,6 +9,7 @@ const COLORS: Record<string, string> = {
   Q3: "#8A5818",
   Q4: "#C4A574",
   DOAJ: "#143554",
+  Conference: "#2F5D8C",
   Unindexed: "#A33328",
   Repository: "#4A5C6E",
 };
@@ -21,8 +22,8 @@ export default function QuartileChart({ distribution }: { distribution: Record<s
   return (
     <section className="card p-6 md:p-8">
       <SectionHead
-        title="Journal quartile distribution"
-        description="SCImago Q1–Q4, DOAJ-verified open access, repositories, and unindexed venues."
+        title="Venue distribution"
+        description="SCImago Q1–Q4, DOAJ-verified open access, conference papers, repositories, and unindexed venues. Conference rank is not scored."
       />
       <div className="mt-4 h-64">
         {data.length === 0 ? (

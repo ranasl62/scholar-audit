@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 
 Severity = Literal["HIGH", "MEDIUM", "LOW"]
-VenueTier = Literal["SCIMAGO", "DOAJ_VERIFIED", "UNINDEXED_VENUE", "REPOSITORY"]
+VenueTier = Literal["SCIMAGO", "DOAJ_VERIFIED", "CONFERENCE", "UNINDEXED_VENUE", "REPOSITORY"]
 Grade = Literal["A+", "A", "B", "C", "D", "F"]
 
 
@@ -88,6 +88,10 @@ class WorkAudit(BaseModel):
     influential_citation_count: int | None = None
     semantic_citation_count: int | None = None
     work_type: str | None = None
+    publication_kind: str | None = None
+    is_oa: bool | None = None
+    oa_status: str | None = None
+    crossref_type: str | None = None
     author_count: int | None = None
     author_position: str | None = None
     is_corresponding: bool | None = None
@@ -106,6 +110,7 @@ class QuartileDistribution(BaseModel):
     Q3: int = 0
     Q4: int = 0
     DOAJ: int = 0
+    Conference: int = 0
     Unindexed: int = 0
     Repository: int = 0
 
@@ -192,6 +197,10 @@ class ProfileFingerprint(BaseModel):
     lead_contribution_share: float | None = None
     credit_role_coverage: float | None = None
     authorship_orcid_share: float | None = None
+    conference_share: float | None = None
+    oa_share: float | None = None
+    orcid_listed_doi_count: int | None = None
+    orcid_doi_overlap: int | None = None
 
 
 class ReviewItem(BaseModel):
@@ -331,4 +340,6 @@ class AuditReport(BaseModel):
     identity: IdentityCheck | None = None
     held_out_works: list[HeldOutWork] = Field(default_factory=list)
     profile_links: list[ProfileLink] = Field(default_factory=list)
+    related_profiles: list[AuthorCandidate] = Field(default_factory=list)
+    report_version: int = 2
     raw: dict[str, Any] | None = None

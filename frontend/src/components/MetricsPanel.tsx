@@ -24,7 +24,9 @@ export default function MetricsPanel({ report }: { report: AuditReport }) {
     ["DOIs found", coverage ? `${coverage.works_with_doi}/${coverage.works_analyzed}` : "—"],
     ["Crossref checked", coverage?.crossref_checked ?? "—"],
     ["Semantic Scholar matched", coverage?.semantic_scholar_matched ?? "—"],
-    ["Indexed venues matched", coverage?.venue_matched ?? "—"],
+    ["Indexed or conference venues", coverage?.venue_matched ?? "—"],
+    ["Conference papers", report.quartile_distribution.Conference ?? 0],
+    ["Open-access share", pct(report.fingerprint?.oa_share)],
     ["FWCI points", report.score_breakdown.fwci_points],
     ["Venue points", report.score_breakdown.venue_points],
   ];

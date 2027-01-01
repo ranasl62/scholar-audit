@@ -60,6 +60,16 @@ class OpenAlexClient:
             ),
         )
 
+    async def search_authors(self, query: str, limit: int = 8) -> list[dict[str, Any]]:
+        name = (query or "").strip()
+        if not name:
+            return []
+        data = await self.http.get_json(
+            f"{OPENALEX_BASE}/authors",
+            self._params({"search": name, "per-page": min(limit, 25)}),
+        )
+        return ((data or {}).get("results") or [])[:limit]
+
     async def get_author_works(self, author_id: str, max_works: int | None = None) -> list[dict[str, Any]]:
         short_id = short_openalex_id(author_id)
         if not short_id:
@@ -84,6 +94,7 @@ class OpenAlexClient:
                 "authorships",
                 "type",
                 "cited_by_percentile_year",
+                "open_access",
             ]
         )
         while cursor and len(works) < limit:

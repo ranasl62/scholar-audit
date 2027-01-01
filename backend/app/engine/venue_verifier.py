@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from app.engine.conferences import crossref_record_type, is_conference_work, publication_kind
 from app.engine.identifiers import extract_domain, normalize_doi, normalize_issn, root_domain, short_openalex_id
 from app.engine.journal_index import JournalRecord
 from app.models import AuditFlag, QuartileDistribution, VenueTier, WorkAudit
@@ -87,7 +88,11 @@ def match_journal(issns: list[str], journals: dict[str, JournalRecord]) -> Journ
     return None
 
 
-def classify_venue(work: dict[str, Any], journal: JournalRecord | None) -> VenueTier:
+def classify_venue(
+    work: dict[str, Any],
+    journal: JournalRecord | None,
+    crossref_message: dict[str, Any] | None = None,
+) -> VenueTier:
     source = (best_location(work).get("source") or {})
     source_type = (source.get("type") or "").lower()
     doi = normalize_doi(work.get("doi"))
@@ -98,6 +103,8 @@ def classify_venue(work: dict[str, Any], journal: JournalRecord | None) -> Venue
         return "DOAJ_VERIFIED"
     if source.get("is_in_doaj"):
         return "DOAJ_VERIFIED"
+    if is_conference_work(work, crossref_message):
+        return "CONFERENCE"
     if source_type in REPOSITORY_SOURCE_TYPES:
         return "REPOSITORY"
     if not doi and not issns:
@@ -110,9 +117,28 @@ def venue_weight(tier: VenueTier, quartile: str | None) -> float:
         return {"Q1": 1.0, "Q2": 0.75, "Q3": 0.45, "Q4": 0.25}.get(quartile or "", 0.25)
     if tier == "DOAJ_VERIFIED":
         return 0.35
+    if tier == "CONFERENCE":
+        # Public metadata can identify a conference paper, but no complete free conference-rank dump is bundled.
+        return 0.32
     if tier == "REPOSITORY":
         return 0.20
     return 0.0
+
+
+def distribution_from_audits(audits: list[WorkAudit]) -> QuartileDistribution:
+    distribution = QuartileDistribution()
+    for audit in audits:
+        if audit.venue_tier == "SCIMAGO" and audit.quartile in {"Q1", "Q2", "Q3", "Q4"}:
+            setattr(distribution, audit.quartile, getattr(distribution, audit.quartile) + 1)
+        elif audit.venue_tier == "DOAJ_VERIFIED":
+            distribution.DOAJ += 1
+        elif audit.venue_tier == "CONFERENCE":
+            distribution.Conference += 1
+        elif audit.venue_tier == "REPOSITORY":
+            distribution.Repository += 1
+        else:
+            distribution.Unindexed += 1
+    return distribution
 
 
 def is_known_repository(domain: str | None) -> bool:
@@ -123,27 +149,39 @@ def is_known_repository(domain: str | None) -> bool:
     return any(domain.endswith(f".{known}") for known in KNOWN_REPOSITORIES)
 
 
+def open_access_fields(work: dict[str, Any]) -> tuple[bool | None, str | None]:
+    payload = work.get("open_access") or {}
+    if not payload:
+        return None, None
+    is_oa = payload.get("is_oa")
+    status = payload.get("oa_status")
+    return (bool(is_oa) if is_oa is not None else None), (str(status) if status else None)
+
+
 def verify_venues(
     works: list[dict[str, Any]],
     journals: dict[str, JournalRecord],
     emit_unindexed_ratio: bool = True,
+    crossref_map: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[WorkAudit], list[AuditFlag], QuartileDistribution]:
     audits: list[WorkAudit] = []
     flags: list[AuditFlag] = []
-    distribution = QuartileDistribution()
     unindexed = 0
+    records = crossref_map or {}
 
     for work in works:
         issns = work_issns(work)
         journal = match_journal(issns, journals)
-        tier = classify_venue(work, journal)
-        quartile = journal.quartile if journal and journal.in_scimago else None
         doi = normalize_doi(work.get("doi"))
+        crossref_message = records.get(doi) if doi else None
+        tier = classify_venue(work, journal, crossref_message)
+        quartile = journal.quartile if journal and journal.in_scimago else None
         location = best_location(work)
         source = location.get("source") or {}
         landing = location.get("landing_page_url") or (work.get("primary_location") or {}).get("landing_page_url")
         badges: list[str] = []
         year = work.get("publication_year")
+        is_oa, oa_status = open_access_fields(work)
 
         if journal and journal.in_scimago and journal.coverage_end_year and year and year > journal.coverage_end_year:
             flags.append(
@@ -188,18 +226,18 @@ def verify_venues(
             badges.append("Retracted")
 
         if tier == "SCIMAGO" and quartile in {"Q1", "Q2", "Q3", "Q4"}:
-            setattr(distribution, quartile, getattr(distribution, quartile) + 1)
             badges.append(quartile)
         elif tier == "DOAJ_VERIFIED":
-            distribution.DOAJ += 1
             badges.append("DOAJ")
+        elif tier == "CONFERENCE":
+            badges.append("Conference")
         elif tier == "REPOSITORY":
-            distribution.Repository += 1
             badges.append("Repository")
         else:
-            distribution.Unindexed += 1
             unindexed += 1
             badges.append("Unindexed")
+        if is_oa:
+            badges.append("Open access")
 
         audits.append(
             WorkAudit(
@@ -217,6 +255,10 @@ def verify_venues(
                 landing_page_url=landing,
                 badges=badges,
                 work_type=work.get("type"),
+                publication_kind=publication_kind(work, tier, crossref_message),
+                is_oa=is_oa,
+                oa_status=oa_status,
+                crossref_type=crossref_record_type(crossref_message),
                 author_count=len(work.get("authorships") or []),
             )
         )
@@ -229,12 +271,33 @@ def verify_venues(
                 flag_code="HIGH_UNINDEXED_RATIO",
                 evidence=(
                     f"{unindexed} of {len(works)} works ({unindexed / total:.0%}) are not matched "
-                    "to SCImago or DOAJ by ISSN."
+                    "to SCImago or DOAJ by ISSN and are not identified as conference papers."
                 ),
             )
         )
 
-    return audits, flags, distribution
+    return audits, flags, distribution_from_audits(audits)
+
+
+def refine_venues_with_crossref(
+    works: list[dict[str, Any]],
+    audits: list[WorkAudit],
+    crossref_map: dict[str, dict[str, Any]],
+) -> QuartileDistribution:
+    raw_by_id = {short_openalex_id(work.get("id")) or "": work for work in works}
+    for audit in audits:
+        message = crossref_map.get(audit.doi or "")
+        if not message:
+            continue
+        audit.crossref_type = crossref_record_type(message)
+        raw = raw_by_id.get(audit.work_id) or {}
+        if audit.venue_tier == "UNINDEXED_VENUE" and is_conference_work(raw, message):
+            audit.venue_tier = "CONFERENCE"
+            audit.badges = [badge for badge in audit.badges if badge != "Unindexed"]
+            if "Conference" not in audit.badges:
+                audit.badges.append("Conference")
+        audit.publication_kind = publication_kind(raw, audit.venue_tier, message)
+    return distribution_from_audits(audits)
 
 
 def quartile_counts(audits: list[WorkAudit]) -> Counter:

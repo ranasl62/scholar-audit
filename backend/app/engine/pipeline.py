@@ -72,7 +72,8 @@ from app.engine.forensics import (
 )
 from app.models import CitationMetrics
 from app.engine.identifiers import normalize_doi, short_openalex_id
-from app.engine.identity import identity_flags, partition_author_works, profile_links
+from app.engine.crossref_updates import crossref_update_flags
+from app.engine.identity import identity_flags, name_status, partition_author_works, profile_links
 from app.engine.scorer import (
     doi_coverage_ratio,
     grade_from_scores,
@@ -82,8 +83,8 @@ from app.engine.scorer import (
     risk_score,
     sustained_productivity,
 )
-from app.engine.venue_verifier import verify_venues, work_issns
-from app.models import AuditReport, AuthorCandidate, SearchResponse
+from app.engine.venue_verifier import refine_venues_with_crossref, verify_venues, work_issns
+from app.models import AuditFlag, AuditReport, AuthorCandidate, SearchResponse
 from app.engine.identifiers import parse_scholar_input
 
 
@@ -175,7 +176,10 @@ async def resolve_search(query: str, fallback_name: str | None = None) -> Search
             kind=kind,
             scholar_user_id=parsed.get("scholar_user_id"),
             extracted_name=name,
-            message="Select the matching OpenAlex author. Scholar profile IDs are not resolved by scraping.",
+            message=_search_message(
+                results,
+                "Select the matching OpenAlex author. Scholar profile IDs are not resolved by scraping.",
+            ),
             candidates=[candidate_from_autocomplete(item) for item in results],
         )
 
@@ -185,8 +189,16 @@ async def resolve_search(query: str, fallback_name: str | None = None) -> Search
         query=query,
         kind="name",
         extracted_name=name,
+        message=_search_message(results, None),
         candidates=[candidate_from_autocomplete(item) for item in results],
     )
+
+
+def _search_message(results: list[dict[str, Any]], base: str | None) -> str | None:
+    if len(results) > 1:
+        extra = "Several OpenAlex authors can share a similar name. Confirm ORCID, institution, and work count before opening an audit."
+        return f"{base} {extra}".strip() if base else extra
+    return base
 
 
 async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
@@ -205,6 +217,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
             and cached.get("service")
             and cached.get("identity")
             and cached.get("profile_links") is not None
+            and int(cached.get("report_version") or 0) >= 2
         ):
             return AuditReport.model_validate(cached)
 
@@ -249,6 +262,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         works,
         journals,
         emit_unindexed_ratio=db.using_postgres,
+        crossref_map=identity_crossref,
     )
 
     dois = [normalize_doi(work.get("doi")) for work in works]
@@ -284,18 +298,53 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
 
     named_reviews_coro = named_reviews_task()
 
+    async def related_profiles_task() -> list[AuthorCandidate]:
+        try:
+            rows = await api.openalex.search_authors(author.get("display_name") or "", limit=10)
+        except Exception:
+            return []
+        related: list[AuthorCandidate] = []
+        canonical = author.get("display_name") or ""
+        for item in rows:
+            candidate = candidate_from_author(item)
+            if not candidate.openalex_id or candidate.openalex_id == short_id:
+                continue
+            if name_status(candidate.display_name, [canonical]) not in {"match", "uncertain"}:
+                continue
+            related.append(candidate)
+            if len(related) >= 6:
+                break
+        return related
+
+    related_profiles_coro = related_profiles_task()
+
     cited_works = sorted(works, key=lambda item: int(item.get("cited_by_count") or 0), reverse=True)[:3]
     citing_tasks = [api.openalex.get_citing_works(work.get("id") or "", per_page=70) for work in cited_works]
 
-    crossref_map, semantic_map, referenced, named_reviews, *citing_lists = await asyncio.gather(
+    crossref_map, semantic_map, referenced, named_reviews, related_profiles, *citing_lists = await asyncio.gather(
         crossref_task(),
         semantic_task,
         refs_task,
         named_reviews_coro,
+        related_profiles_coro,
         *citing_tasks,
     )
     confirmed_dois = {doi for doi in dois}
     crossref_map = {doi: message for doi, message in crossref_map.items() if doi in confirmed_dois}
+    distribution = refine_venues_with_crossref(works, work_audits, crossref_map)
+    if db.using_postgres:
+        venue_flags = [flag for flag in venue_flags if flag.flag_code != "HIGH_UNINDEXED_RATIO"]
+        if works and distribution.Unindexed / len(works) > 0.40:
+            venue_flags.append(
+                AuditFlag(
+                    severity="MEDIUM",
+                    flag_code="HIGH_UNINDEXED_RATIO",
+                    evidence=(
+                        f"{distribution.Unindexed} of {len(works)} works ({distribution.Unindexed / len(works):.0%}) "
+                        "are not matched to SCImago or DOAJ by ISSN and are not identified as conference papers."
+                    ),
+                )
+            )
 
     referenced_years = year_map(referenced)
     citing_works: list[dict[str, Any]] = []
@@ -308,6 +357,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     flags = list(venue_flags)
     flags.extend(identity_flags(identity, held_out_works))
     flags.extend(retraction_flags(works))
+    retracted_ids = {short_openalex_id(work.get("id")) or "" for work in works if work.get("is_retracted")}
     flags.extend(duplicate_title_flags(works))
     flags.extend(duplicate_doi_flags(works))
     flags.extend(near_duplicate_title_flags(works))
@@ -406,6 +456,19 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
                 audit.badges.append("Venue mismatch")
         if audit:
             audit.crossref_orcid = crossref_author_orcid(message, orcid_value, author.get("display_name") or "")
+            if audit.crossref_type is None:
+                audit.crossref_type = (message.get("type") or None)
+
+    update_flags = crossref_update_flags(works, crossref_map, already_retracted=retracted_ids)
+    flags.extend(update_flags)
+    for flag in update_flags:
+        audit = work_by_id.get(flag.work_id or "")
+        if audit and "Crossref update" not in audit.badges:
+            audit.badges.append("Crossref update")
+            if flag.flag_code == "CROSSREF_RETRACTION_UPDATE":
+                audit.is_retracted = True
+                if "Retracted" not in audit.badges:
+                    audit.badges.append("Retracted")
 
     missing_dois = [doi for doi in sample_dois if doi not in crossref_map]
     agencies: dict[str, str | None] = {}
@@ -507,6 +570,7 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     notes = [
         "Google Scholar is never scraped. Scholar URLs and screenshots are used only to extract a name, ORCID, or titles for OpenAlex disambiguation.",
         "Venue matching depends on the seeded SCImago and DOAJ journal tables.",
+        "Conference papers are identified from OpenAlex work type, source type, venue name, and Crossref proceedings records. Conference rank is not scored because no complete free conference-rank dump is bundled.",
         f"Crossref timestamps were checked for {crossref_hits} of {len(crossref_eligible)} Crossref-eligible DOIs "
         f"({len(crossref_map)} records returned from {len(sample_dois)} sampled DOIs).",
     ]
@@ -534,6 +598,12 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
             f"ORCID lists {orcid_profile.get('works_count') or 0} work groups"
             + (f" under the name {orcid_profile.get('display_name')}." if orcid_profile.get("display_name") else ".")
         )
+        listed = [doi for doi in (orcid_profile.get("work_dois") or []) if doi]
+        if listed:
+            overlap = len(set(listed) & {work.doi for work in work_audits if work.doi})
+            notes.append(
+                f"ORCID lists {len(set(listed))} DOI(s); {overlap} of those DOI(s) appear on identity-confirmed OpenAlex works."
+            )
         notes.append(
             f"ORCID public peer-review deposits: {len(orcid_profile.get('peer_reviews') or [])}. "
             "Empty peer-review sections are incomplete coverage because most journals do not deposit reviews."
@@ -559,6 +629,8 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         named_open_reviews=len(named_reviews or []),
     )
     service = service_profile(orcid_profile, named_reviews)
+    orcid_dois = [doi for doi in ((orcid_profile or {}).get("work_dois") or []) if doi]
+    confirmed_work_dois = {work.doi for work in work_audits if work.doi}
     fingerprint = profile_fingerprint(
         author,
         work_audits,
@@ -568,6 +640,8 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         topics=topics,
         orcid_works_count=None if not orcid_profile else int(orcid_profile.get("works_count") or 0),
         contribution=contribution,
+        orcid_listed_doi_count=None if not orcid_profile else len(set(orcid_dois)),
+        orcid_doi_overlap=None if not orcid_profile else len(set(orcid_dois) & confirmed_work_dois),
     )
     dimensions = dimension_scores(
         quality,
@@ -601,6 +675,10 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     notes.append(
         f"Citing-works sample size: {len(citing_works)}. Frequent co-authors with 4+ shared papers: {len(coauthors)}."
     )
+    if related_profiles:
+        notes.append(
+            f"{len(related_profiles)} other OpenAlex author profile(s) share a similar name. Confirm the intended identity before relying on the grade."
+        )
 
     report = AuditReport(
         openalex_id=short_id,
@@ -633,6 +711,8 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
         identity=identity,
         held_out_works=held_out_works,
         profile_links=links,
+        related_profiles=related_profiles,
+        report_version=2,
     )
     await db.save_audit(report.model_dump(mode="json"))
     return report

@@ -46,6 +46,10 @@ export type WorkAudit = {
   badges: string[];
   crossref_created?: string | null;
   work_type?: string | null;
+  publication_kind?: string | null;
+  is_oa?: boolean | null;
+  oa_status?: string | null;
+  crossref_type?: string | null;
   author_count?: number | null;
   author_position?: string | null;
   is_corresponding?: boolean | null;
@@ -176,6 +180,10 @@ export type AuditReport = {
     lead_contribution_share?: number | null;
     credit_role_coverage?: number | null;
     authorship_orcid_share?: number | null;
+    conference_share?: number | null;
+    oa_share?: number | null;
+    orcid_listed_doi_count?: number | null;
+    orcid_doi_overlap?: number | null;
   } | null;
   contribution?: {
     first_or_sole_share?: number | null;
@@ -254,6 +262,8 @@ export type AuditReport = {
   identity?: IdentityCheck | null;
   held_out_works?: HeldOutWork[];
   profile_links?: ProfileLink[];
+  related_profiles?: AuthorCandidate[];
+  report_version?: number;
 };
 
 async function parseError(response: Response): Promise<string> {

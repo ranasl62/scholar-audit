@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { WorkAudit } from "@/lib/api";
 import { SectionHead } from "@/components/ui";
 
-const FILTERS = ["All", "Needs review", "Q1", "Backdated DOI", "Title mismatch", "Retracted", "Unindexed", "Repository"] as const;
+const FILTERS = ["All", "Needs review", "Q1", "Conference", "Backdated DOI", "Title mismatch", "Retracted", "Unindexed", "Repository"] as const;
 
 export default function WorksTable({ works }: { works: WorkAudit[] }) {
   const [query, setQuery] = useState("");
@@ -17,6 +17,7 @@ export default function WorksTable({ works }: { works: WorkAudit[] }) {
       if (filter === "All") return true;
       if (filter === "Retracted") return work.is_retracted;
       if (filter === "Repository") return work.venue_tier === "REPOSITORY" || work.badges.includes("Repository");
+      if (filter === "Conference") return work.venue_tier === "CONFERENCE" || work.badges.includes("Conference");
       if (filter === "Needs review") return (work.review_priority || 0) >= 35 || work.badges.includes("Needs review");
       return work.badges.includes(filter);
     }).sort((left, right) => (right.review_priority || 0) - (left.review_priority || 0) || (right.publication_year || 0) - (left.publication_year || 0));
@@ -70,7 +71,8 @@ export default function WorksTable({ works }: { works: WorkAudit[] }) {
                 <td className="px-4 py-4">
                   <div className="font-semibold text-ink">{work.title}</div>
                   <div className="mt-1 text-sm leading-6 text-muted">
-                    {work.work_type || "type unknown"}
+                    {work.publication_kind || work.work_type || "type unknown"}
+                    {work.oa_status ? ` · ${work.oa_status}` : ""}
                     {work.author_count ? ` · ${work.author_count} authors` : ""}
                     {work.crossref_created ? ` · Crossref ${work.crossref_created.slice(0, 10)}` : ""}
                     {work.primary_topic ? ` · ${work.primary_topic}` : ""}

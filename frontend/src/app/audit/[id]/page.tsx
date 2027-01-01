@@ -12,6 +12,7 @@ import MetricsPanel from "@/components/MetricsPanel";
 import NetworkPanel from "@/components/NetworkPanel";
 import ProfileLinks from "@/components/ProfileLinks";
 import ProfilePanel from "@/components/ProfilePanel";
+import RelatedProfiles from "@/components/RelatedProfiles";
 import QuartileChart from "@/components/QuartileChart";
 import RiskFlagList from "@/components/RiskFlagList";
 import TimelineChart from "@/components/TimelineChart";
@@ -21,6 +22,7 @@ import { AuditReport, fetchAudit } from "@/lib/api";
 const SECTIONS = [
   { id: "summary", label: "Summary" },
   { id: "links", label: "Links" },
+  { id: "related", label: "Same name" },
   { id: "evaluation", label: "Evaluation" },
   { id: "profile", label: "Profile" },
   { id: "contribution", label: "Contribution" },
@@ -58,6 +60,17 @@ export default function AuditPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.id]);
 
+  function downloadReport() {
+    if (!report) return;
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `scholaraudit-${report.openalex_id}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
       <Disclaimer compact />
@@ -65,12 +78,20 @@ export default function AuditPage() {
         <Link href="/" className="text-sm font-semibold text-navy underline underline-offset-2">
           New search
         </Link>
-        <div className="flex items-center gap-3">
+        <div className="no-print flex flex-wrap items-center gap-3">
           {report?.cached && <span className="text-xs font-semibold uppercase tracking-wide text-muted">Cached report</span>}
           {report && (
-            <button type="button" onClick={() => void load(true)} disabled={refreshing} className="btn-secondary">
-              {refreshing ? "Refreshing…" : "Run fresh audit"}
-            </button>
+            <>
+              <button type="button" onClick={downloadReport} className="btn-secondary">
+                Download JSON
+              </button>
+              <button type="button" onClick={() => window.print()} className="btn-secondary">
+                Print report
+              </button>
+              <button type="button" onClick={() => void load(true)} disabled={refreshing} className="btn-secondary">
+                {refreshing ? "Refreshing…" : "Run fresh audit"}
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -96,7 +117,11 @@ export default function AuditPage() {
         <>
           <nav className="sticky top-[73px] z-20 -mx-1 overflow-x-auto rounded-xl border border-line bg-white/95 px-2 py-2 shadow-card backdrop-blur">
             <ul className="flex min-w-max gap-1">
-              {SECTIONS.filter((section) => section.id !== "held-out" || (report.held_out_works || []).length > 0).map((section) => (
+              {SECTIONS.filter((section) => {
+                if (section.id === "held-out") return (report.held_out_works || []).length > 0;
+                if (section.id === "related") return (report.related_profiles || []).length > 0;
+                return true;
+              }).map((section) => (
                 <li key={section.id}>
                   <a
                     href={`#${section.id}`}
@@ -110,6 +135,7 @@ export default function AuditPage() {
           </nav>
           <GradeCard report={report} />
           <ProfileLinks report={report} />
+          <RelatedProfiles report={report} />
           <EvaluationPanel report={report} />
           <ProfilePanel report={report} />
           <ContributionPanel report={report} />
