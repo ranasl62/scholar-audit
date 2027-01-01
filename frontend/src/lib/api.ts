@@ -317,9 +317,11 @@ export async function resolveScreenshot(file: File, name?: string): Promise<Sear
 
 export async function fetchAudit(openalexId: string, force = false): Promise<AuditReport> {
   const suffix = force ? "?force=true" : "";
-  const response = await fetchWithTimeout(`${API_URL}/api/audit/${encodeURIComponent(openalexId)}${suffix}`, {
-    cache: "no-store",
-  });
+  const response = await fetchWithTimeout(
+    `${API_URL}/api/audit/${encodeURIComponent(openalexId)}${suffix}`,
+    { cache: "no-store" },
+    180000,
+  );
   if (!response.ok) throw new Error(await parseError(response));
   return response.json();
 }

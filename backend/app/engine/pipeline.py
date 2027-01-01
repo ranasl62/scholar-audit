@@ -340,18 +340,24 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     ref_ids = collect_referenced_ids(works, limit_works=50)
 
     async def named_reviews_task() -> list:
+        if works_fallback:
+            return []
         try:
             return await api.openalex.get_named_peer_reviews(short_id)
         except Exception:
             return []
 
     async def referenced_task() -> list:
+        if works_fallback:
+            return []
         try:
             return await api.openalex.get_works_by_ids(ref_ids[:200])
         except Exception:
             return []
 
     async def citing_task(work_id: str) -> list:
+        if works_fallback:
+            return []
         try:
             return await api.openalex.get_citing_works(work_id, per_page=70)
         except Exception:
@@ -361,6 +367,8 @@ async def run_audit(openalex_id: str, force: bool = False) -> AuditReport:
     named_reviews_coro = named_reviews_task()
 
     async def related_profiles_task() -> list[AuthorCandidate]:
+        if works_fallback:
+            return []
         try:
             rows = await api.openalex.search_authors(author.get("display_name") or "", limit=10)
         except Exception:

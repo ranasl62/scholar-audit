@@ -24,10 +24,16 @@ class SemanticScholarClient:
         if not query:
             return None
         try:
-            payload = await self.http.get_json(
+            response = await self.http.request(
+                "GET",
                 S2_AUTHOR_SEARCH,
                 params={"query": query, "limit": 5, "fields": "name,url,externalIds,homepage,paperCount"},
+                retries=2,
             )
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
+            payload = response.json()
         except Exception:
             logger.warning("Semantic Scholar author lookup failed")
             return None
